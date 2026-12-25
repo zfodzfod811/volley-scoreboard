@@ -1,8 +1,9 @@
 import 'package:flutter/services.dart';
 
+import '../logic/security_sanitizer.dart';
 import '../models/match_models.dart';
 
-/// Bridge to the native Kotlin Android managers (`VolleyTtsManager`,
+/// Hardened bridge to native Kotlin Android managers (`VolleyTtsManager`,
 /// `MatchStorageManager`, and `ScreenManager`).
 class NativeBridge {
   NativeBridge({this._onTtsStatusChanged}) {
@@ -26,7 +27,7 @@ class NativeBridge {
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('ttsInit');
       if (result != null) return TtsStatus.fromMap(result);
     } on MissingPluginException {
-      // Graceful fallback in widget tests or non-Android environments.
+      // Safe fallback in widget tests or non-Android environments.
     } on PlatformException {
       // Keep app usable even if TTS service is unavailable.
     }
@@ -56,10 +57,13 @@ class NativeBridge {
   }
 
   Future<bool> setVoice({String? voiceName, String? locale}) async {
+    final safeVoice = SecuritySanitizer.sanitizeVoiceName(voiceName);
+    final safeLocale = SecuritySanitizer.sanitizeLocaleTag(locale);
+    if (safeVoice == null && safeLocale == null) return false;
     try {
       final ok = await _channel.invokeMethod<bool>('ttsSetVoice', {
-        'voiceName': voiceName,
-        'locale': locale,
+        'voiceName': safeVoice,
+        'locale': safeLocale,
       });
       return ok ?? false;
     } catch (_) {
@@ -71,14 +75,31 @@ class NativeBridge {
     required String text,
     required TtsSettings settings,
   }) async {
+    final safeText = SecuritySanitizer.sanitizeSpeechText(text);
+    if (safeText.isEmpty) return false;
     try {
       final ok = await _channel.invokeMethod<bool>('ttsSpeak', {
-        'text': text,
-        'volume': settings.volume,
-        'rate': settings.rate,
-        'pitch': settings.pitch,
-        'voiceName': settings.voiceName,
-        'locale': settings.voiceLocale,
+        'text': safeText,
+        'volume': SecuritySanitizer.clampFiniteDouble(
+          settings.volume,
+          min: 0.0,
+          max: 1.0,
+          fallback: 1.0,
+        ),
+        'rate': SecuritySanitizer.clampFiniteDouble(
+          settings.rate,
+          min: 0.4,
+          max: 2.0,
+          fallback: 0.96,
+        ),
+        'pitch': SecuritySanitizer.clampFiniteDouble(
+          settings.pitch,
+          min: 0.6,
+          max: 1.5,
+          fallback: 1.0,
+        ),
+        'voiceName': SecuritySanitizer.sanitizeVoiceName(settings.voiceName),
+        'locale': SecuritySanitizer.sanitizeLocaleTag(settings.voiceLocale),
       });
       return ok ?? false;
     } catch (_) {
@@ -100,9 +121,11 @@ class NativeBridge {
     }
   }
 
-  // --- Local Storage (Kotlin SharedPreferences) ---
+  // --- Local Storage (Keystore HMAC-protected SharedPreferences) ---
 
   Future<void> saveString(String key, String value) async {
+    if (!SecuritySanitizer.isAllowedStorageKey(key)) return;
+    if (value.length > SecuritySanitizer.maxJsonLength) return;
     try {
       await _channel.invokeMethod<bool>('storageSave', {
         'key': key,
@@ -112,8 +135,11 @@ class NativeBridge {
   }
 
   Future<String?> loadString(String key) async {
+    if (!SecuritySanitizer.isAllowedStorageKey(key)) return null;
     try {
-      return await _channel.invokeMethod<String>('storageLoad', {'key': key});
+      final raw = await _channel.invokeMethod<String>('storageLoad', {'key': key});
+      if (raw == null || raw.length > SecuritySanitizer.maxJsonLength) return null;
+      return raw;
     } catch (_) {
       return null;
     }

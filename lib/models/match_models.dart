@@ -1,3 +1,5 @@
+import '../logic/security_sanitizer.dart';
+
 enum TeamSide {
   teamA,
   teamB;
@@ -93,10 +95,15 @@ class TeamConfig {
     String? name,
     int? colorValue,
   }) {
+    final fallback = side == TeamSide.teamA ? 'Team A' : 'Team B';
     return TeamConfig(
       side: side,
-      name: name ?? this.name,
-      colorValue: colorValue ?? this.colorValue,
+      name: name != null
+          ? SecuritySanitizer.sanitizeTeamName(name, fallback: fallback)
+          : this.name,
+      colorValue: colorValue != null
+          ? SecuritySanitizer.sanitizeOpaqueColor(colorValue, fallback: this.colorValue)
+          : this.colorValue,
     );
   }
 
@@ -107,16 +114,20 @@ class TeamConfig {
       };
 
   factory TeamConfig.fromJson(Map<String, dynamic> json, TeamSide fallbackSide) {
-    final rawName = (json['name'] as String?)?.trim();
+    final fallbackName = fallbackSide == TeamSide.teamA ? 'Team A' : 'Team B';
+    final fallbackColor = fallbackSide == TeamSide.teamA ? 0xFF0EA5E9 : 0xFFEF4444;
     return TeamConfig(
       side: json['side'] is String
           ? TeamSide.fromJson(json['side'] as String)
           : fallbackSide,
-      name: (rawName != null && rawName.isNotEmpty)
-          ? rawName
-          : (fallbackSide == TeamSide.teamA ? 'Team A' : 'Team B'),
-      colorValue: (json['colorValue'] as int?) ??
-          (fallbackSide == TeamSide.teamA ? 0xFF0EA5E9 : 0xFFEF4444),
+      name: SecuritySanitizer.sanitizeTeamName(
+        json['name'] as String?,
+        fallback: fallbackName,
+      ),
+      colorValue: SecuritySanitizer.sanitizeOpaqueColor(
+        json['colorValue'],
+        fallback: fallbackColor,
+      ),
     );
   }
 }
@@ -149,12 +160,32 @@ class SetRecord {
 
   factory SetRecord.fromJson(Map<String, dynamic> json) {
     return SetRecord(
-      setNumber: (json['setNumber'] as int?) ?? 1,
-      scoreA: (json['scoreA'] as int?) ?? 0,
-      scoreB: (json['scoreB'] as int?) ?? 0,
-      targetPoints: (json['targetPoints'] as int?) ?? 25,
+      setNumber: SecuritySanitizer.clampInt(
+        json['setNumber'],
+        min: 1,
+        max: SecuritySanitizer.maxSetNumber,
+        fallback: 1,
+      ),
+      scoreA: SecuritySanitizer.clampInt(
+        json['scoreA'],
+        min: 0,
+        max: SecuritySanitizer.maxScore,
+        fallback: 0,
+      ),
+      scoreB: SecuritySanitizer.clampInt(
+        json['scoreB'],
+        min: 0,
+        max: SecuritySanitizer.maxScore,
+        fallback: 0,
+      ),
+      targetPoints: SecuritySanitizer.clampInt(
+        json['targetPoints'],
+        min: 15,
+        max: 25,
+        fallback: 25,
+      ),
       winner: TeamSide.fromJson(json['winner'] as String?),
-      isTieBreak: (json['isTieBreak'] as bool?) ?? false,
+      isTieBreak: json['isTieBreak'] is bool ? json['isTieBreak'] as bool : false,
     );
   }
 }
@@ -209,19 +240,39 @@ class MatchEvent {
       };
 
   factory MatchEvent.fromJson(Map<String, dynamic> json) {
+    final rawSub = json['subtitle'] as String?;
+    final rawAnn = json['announcementText'] as String?;
     return MatchEvent(
-      id: (json['id'] as String?) ?? '',
-      timestampIso: (json['timestampIso'] as String?) ?? DateTime.now().toIso8601String(),
+      id: SecuritySanitizer.sanitizeText(json['id'] as String?, maxLength: 64),
+      timestampIso: SecuritySanitizer.sanitizeText(
+        json['timestampIso'] as String?,
+        maxLength: 40,
+      ),
       type: MatchEventType.fromJson(json['type'] as String?),
-      title: (json['title'] as String?) ?? '',
-      subtitle: json['subtitle'] as String?,
+      title: SecuritySanitizer.sanitizeEventText(json['title'] as String?),
+      subtitle: rawSub != null ? SecuritySanitizer.sanitizeEventText(rawSub) : null,
       teamSide: json['teamSide'] is String
           ? TeamSide.fromJson(json['teamSide'] as String)
           : null,
-      announcementText: json['announcementText'] as String?,
-      setNumber: (json['setNumber'] as int?) ?? 1,
-      scoreA: (json['scoreA'] as int?) ?? 0,
-      scoreB: (json['scoreB'] as int?) ?? 0,
+      announcementText: rawAnn != null ? SecuritySanitizer.sanitizeSpeechText(rawAnn) : null,
+      setNumber: SecuritySanitizer.clampInt(
+        json['setNumber'],
+        min: 1,
+        max: SecuritySanitizer.maxSetNumber,
+        fallback: 1,
+      ),
+      scoreA: SecuritySanitizer.clampInt(
+        json['scoreA'],
+        min: 0,
+        max: SecuritySanitizer.maxScore,
+        fallback: 0,
+      ),
+      scoreB: SecuritySanitizer.clampInt(
+        json['scoreB'],
+        min: 0,
+        max: SecuritySanitizer.maxScore,
+        fallback: 0,
+      ),
     );
   }
 }
@@ -288,33 +339,55 @@ class ScoreSnapshot {
 
   factory ScoreSnapshot.fromJson(Map<String, dynamic> json) {
     final setsRaw = (json['completedSets'] as List<dynamic>?) ?? const [];
+    final rawLastAnn = json['lastAnnouncement'] as String?;
     return ScoreSnapshot(
-      scoreA: (json['scoreA'] as int?) ?? 0,
-      scoreB: (json['scoreB'] as int?) ?? 0,
-      setsA: (json['setsA'] as int?) ?? 0,
-      setsB: (json['setsB'] as int?) ?? 0,
-      currentSetNumber: (json['currentSetNumber'] as int?) ?? 1,
+      scoreA: SecuritySanitizer.clampInt(json['scoreA'], min: 0, max: SecuritySanitizer.maxScore, fallback: 0),
+      scoreB: SecuritySanitizer.clampInt(json['scoreB'], min: 0, max: SecuritySanitizer.maxScore, fallback: 0),
+      setsA: SecuritySanitizer.clampInt(json['setsA'], min: 0, max: SecuritySanitizer.maxSets, fallback: 0),
+      setsB: SecuritySanitizer.clampInt(json['setsB'], min: 0, max: SecuritySanitizer.maxSets, fallback: 0),
+      currentSetNumber: SecuritySanitizer.clampInt(
+        json['currentSetNumber'],
+        min: 1,
+        max: SecuritySanitizer.maxSetNumber,
+        fallback: 1,
+      ),
       completedSets: setsRaw
           .whereType<Map<String, dynamic>>()
+          .take(SecuritySanitizer.maxCompletedSets)
           .map(SetRecord.fromJson)
           .toList(),
-      isDeuce: (json['isDeuce'] as bool?) ?? false,
+      isDeuce: json['isDeuce'] is bool ? json['isDeuce'] as bool : false,
       setWinner: json['setWinner'] is String
           ? TeamSide.fromJson(json['setWinner'] as String)
           : null,
       matchWinner: json['matchWinner'] is String
           ? TeamSide.fromJson(json['matchWinner'] as String)
           : null,
-      lastAnnouncement: json['lastAnnouncement'] as String?,
+      lastAnnouncement: rawLastAnn != null ? SecuritySanitizer.sanitizeSpeechText(rawLastAnn) : null,
       servingSide: json['servingSide'] is String
           ? TeamSide.fromJson(json['servingSide'] as String)
           : null,
       setFirstServer: TeamSide.fromJson(json['setFirstServer'] as String?),
-      timeoutsUsedA: (json['timeoutsUsedA'] as int?) ?? 0,
-      timeoutsUsedB: (json['timeoutsUsedB'] as int?) ?? 0,
-      courtSwitchedAt8: (json['courtSwitchedAt8'] as bool?) ?? false,
-      sidesSwapped: (json['sidesSwapped'] as bool?) ?? false,
-      eventsCount: (json['eventsCount'] as int?) ?? 0,
+      timeoutsUsedA: SecuritySanitizer.clampInt(
+        json['timeoutsUsedA'],
+        min: 0,
+        max: MatchState.maxTimeoutsPerSet,
+        fallback: 0,
+      ),
+      timeoutsUsedB: SecuritySanitizer.clampInt(
+        json['timeoutsUsedB'],
+        min: 0,
+        max: MatchState.maxTimeoutsPerSet,
+        fallback: 0,
+      ),
+      courtSwitchedAt8: json['courtSwitchedAt8'] is bool ? json['courtSwitchedAt8'] as bool : false,
+      sidesSwapped: json['sidesSwapped'] is bool ? json['sidesSwapped'] as bool : false,
+      eventsCount: SecuritySanitizer.clampInt(
+        json['eventsCount'],
+        min: 0,
+        max: SecuritySanitizer.maxEventsCount,
+        fallback: 0,
+      ),
     );
   }
 }
@@ -371,7 +444,9 @@ class MatchSettings {
       announceUndo: announceUndo ?? this.announceUndo,
       announceScoreOnReplayIfEmpty:
           announceScoreOnReplayIfEmpty ?? this.announceScoreOnReplayIfEmpty,
-      languageCode: languageCode ?? this.languageCode,
+      languageCode: SecuritySanitizer.sanitizeLanguageCode(
+        languageCode ?? this.languageCode,
+      ),
     );
   }
 
@@ -391,18 +466,21 @@ class MatchSettings {
 
   factory MatchSettings.fromJson(Map<String, dynamic> json) {
     return MatchSettings(
-      enableTieBreak15: (json['enableTieBreak15'] as bool?) ?? true,
-      autoCourtSwitch: (json['autoCourtSwitch'] as bool?) ?? true,
+      enableTieBreak15: json['enableTieBreak15'] is bool ? json['enableTieBreak15'] as bool : true,
+      autoCourtSwitch: json['autoCourtSwitch'] is bool ? json['autoCourtSwitch'] as bool : true,
       format: MatchFormat.fromJson(json['format'] as String?),
-      keepScreenOn: (json['keepScreenOn'] as bool?) ?? true,
-      hapticEnabled: (json['hapticEnabled'] as bool?) ?? true,
-      sidesSwapped: (json['sidesSwapped'] as bool?) ?? false,
-      darkMode: (json['darkMode'] as bool?) ?? true,
+      keepScreenOn: json['keepScreenOn'] is bool ? json['keepScreenOn'] as bool : true,
+      hapticEnabled: json['hapticEnabled'] is bool ? json['hapticEnabled'] as bool : true,
+      sidesSwapped: json['sidesSwapped'] is bool ? json['sidesSwapped'] as bool : false,
+      darkMode: json['darkMode'] is bool ? json['darkMode'] as bool : true,
       orientation: OrientationPreference.fromJson(json['orientation'] as String?),
-      announceUndo: (json['announceUndo'] as bool?) ?? false,
-      announceScoreOnReplayIfEmpty:
-          (json['announceScoreOnReplayIfEmpty'] as bool?) ?? true,
-      languageCode: (json['languageCode'] as String?) ?? 'ar',
+      announceUndo: json['announceUndo'] is bool ? json['announceUndo'] as bool : false,
+      announceScoreOnReplayIfEmpty: json['announceScoreOnReplayIfEmpty'] is bool
+          ? json['announceScoreOnReplayIfEmpty'] as bool
+          : true,
+      languageCode: SecuritySanitizer.sanitizeLanguageCode(
+        json['languageCode'] as String?,
+      ),
     );
   }
 }
@@ -432,12 +510,12 @@ class TtsVoiceInfo {
 
   factory TtsVoiceInfo.fromMap(Map<dynamic, dynamic> map) {
     return TtsVoiceInfo(
-      name: (map['name'] as String?) ?? '',
-      locale: (map['locale'] as String?) ?? '',
-      label: (map['label'] as String?) ?? (map['name'] as String? ?? ''),
-      isArabic: (map['isArabic'] as bool?) ?? false,
-      isNetwork: (map['isNetwork'] as bool?) ?? false,
-      quality: (map['quality'] as int?) ?? 0,
+      name: SecuritySanitizer.sanitizeVoiceName(map['name'] as String?) ?? '',
+      locale: SecuritySanitizer.sanitizeLocaleTag(map['locale'] as String?) ?? '',
+      label: SecuritySanitizer.sanitizeText(map['label'] as String?, maxLength: 80),
+      isArabic: map['isArabic'] is bool ? map['isArabic'] as bool : false,
+      isNetwork: map['isNetwork'] is bool ? map['isNetwork'] as bool : false,
+      quality: SecuritySanitizer.clampInt(map['quality'], min: 0, max: 1000, fallback: 0),
     );
   }
 }
@@ -458,12 +536,13 @@ class TtsStatus {
   final String? error;
 
   factory TtsStatus.fromMap(Map<dynamic, dynamic> map) {
+    final rawErr = map['error'] as String?;
     return TtsStatus(
-      ready: (map['ready'] as bool?) ?? false,
-      hasArabic: (map['hasArabic'] as bool?) ?? false,
-      voiceName: map['voiceName'] as String?,
-      locale: map['locale'] as String?,
-      error: map['error'] as String?,
+      ready: map['ready'] is bool ? map['ready'] as bool : false,
+      hasArabic: map['hasArabic'] is bool ? map['hasArabic'] as bool : false,
+      voiceName: SecuritySanitizer.sanitizeVoiceName(map['voiceName'] as String?),
+      locale: SecuritySanitizer.sanitizeLocaleTag(map['locale'] as String?),
+      error: rawErr != null ? SecuritySanitizer.sanitizeText(rawErr, maxLength: 120) : null,
     );
   }
 }
@@ -496,11 +575,21 @@ class TtsSettings {
   }) {
     return TtsSettings(
       enabled: enabled ?? this.enabled,
-      volume: volume ?? this.volume,
-      rate: rate ?? this.rate,
-      pitch: pitch ?? this.pitch,
-      voiceName: clearVoice ? null : (voiceName ?? this.voiceName),
-      voiceLocale: clearVoice ? null : (voiceLocale ?? this.voiceLocale),
+      volume: volume != null
+          ? SecuritySanitizer.clampFiniteDouble(volume, min: 0.0, max: 1.0, fallback: this.volume)
+          : this.volume,
+      rate: rate != null
+          ? SecuritySanitizer.clampFiniteDouble(rate, min: 0.4, max: 2.0, fallback: this.rate)
+          : this.rate,
+      pitch: pitch != null
+          ? SecuritySanitizer.clampFiniteDouble(pitch, min: 0.6, max: 1.5, fallback: this.pitch)
+          : this.pitch,
+      voiceName: clearVoice
+          ? null
+          : SecuritySanitizer.sanitizeVoiceName(voiceName ?? this.voiceName),
+      voiceLocale: clearVoice
+          ? null
+          : SecuritySanitizer.sanitizeLocaleTag(voiceLocale ?? this.voiceLocale),
     );
   }
 
@@ -515,12 +604,12 @@ class TtsSettings {
 
   factory TtsSettings.fromJson(Map<String, dynamic> json) {
     return TtsSettings(
-      enabled: (json['enabled'] as bool?) ?? true,
-      volume: ((json['volume'] as num?) ?? 1.0).toDouble().clamp(0.0, 1.0),
-      rate: ((json['rate'] as num?) ?? 0.96).toDouble().clamp(0.4, 2.0),
-      pitch: ((json['pitch'] as num?) ?? 1.0).toDouble().clamp(0.6, 1.5),
-      voiceName: json['voiceName'] as String?,
-      voiceLocale: json['voiceLocale'] as String?,
+      enabled: json['enabled'] is bool ? json['enabled'] as bool : true,
+      volume: SecuritySanitizer.clampFiniteDouble(json['volume'], min: 0.0, max: 1.0, fallback: 1.0),
+      rate: SecuritySanitizer.clampFiniteDouble(json['rate'], min: 0.4, max: 2.0, fallback: 0.96),
+      pitch: SecuritySanitizer.clampFiniteDouble(json['pitch'], min: 0.6, max: 1.5, fallback: 1.0),
+      voiceName: SecuritySanitizer.sanitizeVoiceName(json['voiceName'] as String?),
+      voiceLocale: SecuritySanitizer.sanitizeLocaleTag(json['voiceLocale'] as String?),
     );
   }
 }
@@ -712,6 +801,7 @@ class MatchState {
     final completedRaw = (json['completedSets'] as List<dynamic>?) ?? const [];
     final eventsRaw = (json['events'] as List<dynamic>?) ?? const [];
     final undoRaw = (json['undoStack'] as List<dynamic>?) ?? const [];
+    final rawLastAnn = json['lastAnnouncement'] as String?;
     return MatchState(
       teamA: json['teamA'] is Map<String, dynamic>
           ? TeamConfig.fromJson(json['teamA'] as Map<String, dynamic>, TeamSide.teamA)
@@ -719,36 +809,54 @@ class MatchState {
       teamB: json['teamB'] is Map<String, dynamic>
           ? TeamConfig.fromJson(json['teamB'] as Map<String, dynamic>, TeamSide.teamB)
           : MatchState.initial().teamB,
-      scoreA: (json['scoreA'] as int?) ?? 0,
-      scoreB: (json['scoreB'] as int?) ?? 0,
-      setsA: (json['setsA'] as int?) ?? 0,
-      setsB: (json['setsB'] as int?) ?? 0,
-      currentSetNumber: (json['currentSetNumber'] as int?) ?? 1,
+      scoreA: SecuritySanitizer.clampInt(json['scoreA'], min: 0, max: SecuritySanitizer.maxScore, fallback: 0),
+      scoreB: SecuritySanitizer.clampInt(json['scoreB'], min: 0, max: SecuritySanitizer.maxScore, fallback: 0),
+      setsA: SecuritySanitizer.clampInt(json['setsA'], min: 0, max: SecuritySanitizer.maxSets, fallback: 0),
+      setsB: SecuritySanitizer.clampInt(json['setsB'], min: 0, max: SecuritySanitizer.maxSets, fallback: 0),
+      currentSetNumber: SecuritySanitizer.clampInt(
+        json['currentSetNumber'],
+        min: 1,
+        max: SecuritySanitizer.maxSetNumber,
+        fallback: 1,
+      ),
       completedSets: completedRaw
           .whereType<Map<String, dynamic>>()
+          .take(SecuritySanitizer.maxCompletedSets)
           .map(SetRecord.fromJson)
           .toList(),
-      isDeuce: (json['isDeuce'] as bool?) ?? false,
+      isDeuce: json['isDeuce'] is bool ? json['isDeuce'] as bool : false,
       setWinner: json['setWinner'] is String
           ? TeamSide.fromJson(json['setWinner'] as String)
           : null,
       matchWinner: json['matchWinner'] is String
           ? TeamSide.fromJson(json['matchWinner'] as String)
           : null,
-      lastAnnouncement: json['lastAnnouncement'] as String?,
+      lastAnnouncement: rawLastAnn != null ? SecuritySanitizer.sanitizeSpeechText(rawLastAnn) : null,
       servingSide: json['servingSide'] is String
           ? TeamSide.fromJson(json['servingSide'] as String)
           : TeamSide.teamA,
       setFirstServer: TeamSide.fromJson(json['setFirstServer'] as String?),
-      timeoutsUsedA: (json['timeoutsUsedA'] as int?) ?? 0,
-      timeoutsUsedB: (json['timeoutsUsedB'] as int?) ?? 0,
-      courtSwitchedAt8: (json['courtSwitchedAt8'] as bool?) ?? false,
+      timeoutsUsedA: SecuritySanitizer.clampInt(
+        json['timeoutsUsedA'],
+        min: 0,
+        max: MatchState.maxTimeoutsPerSet,
+        fallback: 0,
+      ),
+      timeoutsUsedB: SecuritySanitizer.clampInt(
+        json['timeoutsUsedB'],
+        min: 0,
+        max: MatchState.maxTimeoutsPerSet,
+        fallback: 0,
+      ),
+      courtSwitchedAt8: json['courtSwitchedAt8'] is bool ? json['courtSwitchedAt8'] as bool : false,
       events: eventsRaw
           .whereType<Map<String, dynamic>>()
+          .take(SecuritySanitizer.maxEventsCount)
           .map(MatchEvent.fromJson)
           .toList(),
       undoStack: undoRaw
           .whereType<Map<String, dynamic>>()
+          .take(SecuritySanitizer.maxUndoCount)
           .map(ScoreSnapshot.fromJson)
           .toList(),
       settings: json['settings'] is Map<String, dynamic>

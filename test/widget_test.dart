@@ -294,4 +294,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Serving'), findsOneWidget);
   });
+
+  group('Security Hardening & Anti-Tampering', () {
+    test('strips control & Unicode bidi override spoofing characters and caps length', () {
+      final malicious = 'Team\u202E\u0000\u200B${'X' * 100}';
+      final state = MatchState.initial().copyWith(
+        teamA: MatchState.initial().teamA.copyWith(name: malicious, colorValue: 0x00FF0000),
+      );
+      expect(state.teamA.name.contains('\u202E'), isFalse);
+      expect(state.teamA.name.contains('\u0000'), isFalse);
+      expect(state.teamA.name.length, lessThanOrEqualTo(40));
+      // Alpha channel must be forced opaque (0xFF)
+      expect((state.teamA.colorValue >> 24) & 0xFF, 0xFF);
+    });
+
+    test('clamps tampered JSON values and rejects invalid keys/locales/NaN', () {
+      final tamperedJson = <String, dynamic>{
+        'scoreA': 9999999,
+        'scoreB': -50,
+        'setsA': 5000,
+        'currentSetNumber': -2,
+        'timeoutsUsedA': 99,
+        'timeoutsUsedB': -5,
+        'settings': {'languageCode': '../../evil'},
+        'teamA': {'name': 'A\u202Eevil', 'colorValue': 'not-an-int'},
+      };
+      final parsed = MatchState.fromJson(tamperedJson);
+      expect(parsed.scoreA, 999);
+      expect(parsed.scoreB, 0);
+      expect(parsed.setsA, 99);
+      expect(parsed.currentSetNumber, 1);
+      expect(parsed.timeoutsUsedA, 2);
+      expect(parsed.timeoutsUsedB, 0);
+      expect(parsed.settings.languageCode, 'ar');
+      expect(parsed.teamA.name.contains('\u202E'), isFalse);
+
+      final badTts = TtsSettings.fromJson({
+        'volume': double.nan,
+        'rate': double.infinity,
+        'pitch': -10.0,
+        'voiceName': '../bad voice; rm -rf /',
+        'locale': 'en;drop',
+      });
+      expect(badTts.volume, 1.0);
+      expect(badTts.rate, 0.96);
+      expect(badTts.pitch, 0.6);
+      expect(badTts.voiceName, isNull);
+    });
+  });
 }

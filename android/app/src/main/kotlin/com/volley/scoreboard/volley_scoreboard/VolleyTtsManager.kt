@@ -1,27 +1,30 @@
 package com.volley.scoreboard.volley_scoreboard
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
-import android.util.Log
 import java.util.Locale
 import java.util.UUID
 
 /**
- * Manages Android native TextToSpeech with Arabic voice/dialect selection,
- * immediate queue flushing (no overlapping calls on rapid points), volume,
- * speech rate, and pitch controls.
+ * Security-hardened native TextToSpeech manager with input sanitization, length limits,
+ * finite float validation, strict voice/locale allowlist regexes, safe intent checks,
+ * and immediate QUEUE_FLUSH cancellation to prevent overlapping speech.
  */
 class VolleyTtsManager(
     private val context: Context,
     private val onStatusChanged: (Map<String, Any?>) -> Unit,
 ) : TextToSpeech.OnInitListener {
 
+    @Volatile
     private var tts: TextToSpeech? = null
+    @Volatile
     private var isInitialized = false
+    @Volatile
     private var isInitializing = false
     private var initError: String? = null
     private var hasArabicSupport = false
@@ -39,11 +42,10 @@ class VolleyTtsManager(
         try {
             tts?.shutdown()
             tts = TextToSpeech(context.applicationContext, this)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             isInitializing = false
             isInitialized = false
-            initError = e.localizedMessage ?: "Failed to initialize TextToSpeech"
-            Log.e(TAG, "TTS init exception", e)
+            initError = "Unable to initialize TextToSpeech"
             emitStatus()
         }
     }
@@ -54,7 +56,7 @@ class VolleyTtsManager(
         if (status != TextToSpeech.SUCCESS || engine == null) {
             isInitialized = false
             hasArabicSupport = false
-            initError = "تعذّر تهيئة محرك النطق الصوتي على الجهاز"
+            initError = "Unable to initialize TextToSpeech engine"
             emitStatus()
             return
         }
@@ -69,7 +71,6 @@ class VolleyTtsManager(
             override fun onError(utteranceId: String?) {}
         })
 
-        // Prefer Iraqi/Saudi/Egyptian/Jordanian/UAE or any available Arabic locale.
         val preferredLocales = listOf(
             Locale.forLanguageTag("ar-IQ"),
             Locale.forLanguageTag("ar-SA"),
@@ -125,8 +126,7 @@ class VolleyTtsManager(
         val engine = tts ?: return emptyList()
         val rawVoices: Set<Voice> = try {
             engine.voices ?: emptySet()
-        } catch (e: Exception) {
-            Log.w(TAG, "Unable to list TTS voices", e)
+        } catch (_: Exception) {
             emptySet()
         }
 
@@ -134,7 +134,7 @@ class VolleyTtsManager(
             val locale = voice.locale ?: Locale.ROOT
             val langCode = locale.language.lowercase(Locale.ROOT)
             val isArabic = langCode == "ar" || langCode.startsWith("ar-")
-            val label = buildArabicFriendlyLabel(locale, voice)
+            val label = buildFriendlyLabel(locale, voice)
             mapOf(
                 "name" to voice.name,
                 "locale" to locale.toLanguageTag(),
@@ -159,6 +159,7 @@ class VolleyTtsManager(
 
         try {
             if (!voiceName.isNullOrBlank()) {
+                if (!VOICE_NAME_REGEX.matches(voiceName)) return false
                 val targetVoice = engine.voices?.firstOrNull { it.name == voiceName }
                 if (targetVoice != null) {
                     val code = engine.setVoice(targetVoice)
@@ -174,6 +175,7 @@ class VolleyTtsManager(
             }
 
             if (!localeTag.isNullOrBlank()) {
+                if (!LOCALE_TAG_REGEX.matches(localeTag)) return false
                 val locale = Locale.forLanguageTag(localeTag)
                 val code = engine.setLanguage(locale)
                 if (code >= TextToSpeech.LANG_AVAILABLE) {
@@ -186,16 +188,12 @@ class VolleyTtsManager(
                     return true
                 }
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed setting voice", e)
+        } catch (_: Exception) {
+            return false
         }
         return false
     }
 
-    /**
-     * Speaks Arabic text immediately using QUEUE_FLUSH so rapid scoring never
-     * overlaps or stacks old announcements.
-     */
     fun speak(
         text: String,
         volume: Float = 1.0f,
@@ -204,8 +202,8 @@ class VolleyTtsManager(
         voiceName: String? = null,
         localeTag: String? = null,
     ): Boolean {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return false
+        val sanitized = sanitizeSpeechText(text)
+        if (sanitized.isEmpty()) return false
         val engine = tts ?: return false
         if (!isInitialized) return false
 
@@ -216,24 +214,23 @@ class VolleyTtsManager(
                 setVoice(null, localeTag)
             }
 
-            val clampedRate = rate.coerceIn(0.4f, 2.0f)
-            val clampedPitch = pitch.coerceIn(0.6f, 1.5f)
-            val clampedVolume = volume.coerceIn(0.0f, 1.0f)
+            val safeRate = if (rate.isFinite()) rate.coerceIn(0.4f, 2.0f) else 1.0f
+            val safePitch = if (pitch.isFinite()) pitch.coerceIn(0.6f, 1.5f) else 1.0f
+            val safeVolume = if (volume.isFinite()) volume.coerceIn(0.0f, 1.0f) else 1.0f
 
-            engine.setSpeechRate(clampedRate)
-            engine.setPitch(clampedPitch)
+            engine.setSpeechRate(safeRate)
+            engine.setPitch(safePitch)
 
-            // Explicitly stop active speech before flushing queue for instant cut-off.
+            // Cut off prior speech immediately so rapid calls never overlap.
             engine.stop()
 
             val params = Bundle().apply {
-                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, clampedVolume)
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, safeVolume)
             }
             val utteranceId = "volley_${UUID.randomUUID()}"
-            val result = engine.speak(trimmed, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+            val result = engine.speak(sanitized, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
             return result == TextToSpeech.SUCCESS
-        } catch (e: Exception) {
-            Log.e(TAG, "TTS speak failed", e)
+        } catch (_: Exception) {
             return false
         }
     }
@@ -241,20 +238,26 @@ class VolleyTtsManager(
     fun stop() {
         try {
             tts?.stop()
-        } catch (e: Exception) {
-            Log.w(TAG, "TTS stop failed", e)
+        } catch (_: Exception) {
+            // Safe no-op.
         }
     }
 
     fun openTtsSettings(): Boolean {
         return try {
-            val intent = Intent("com.android.settings.TTS_SETTINGS").apply {
+            val intent = Intent(ACTION_TTS_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (intent.resolveActivity(context.packageManager) == null) {
+                return false
             }
             context.startActivity(intent)
             true
-        } catch (e: Exception) {
-            Log.e(TAG, "Unable to open TTS settings", e)
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
             false
         }
     }
@@ -263,15 +266,27 @@ class VolleyTtsManager(
         try {
             tts?.stop()
             tts?.shutdown()
-        } catch (e: Exception) {
-            Log.w(TAG, "TTS shutdown error", e)
+        } catch (_: Exception) {
+            // Safe cleanup.
         } finally {
             tts = null
             isInitialized = false
         }
     }
 
-    private fun buildArabicFriendlyLabel(locale: Locale, voice: Voice): String {
+    private fun sanitizeSpeechText(raw: String): String {
+        val stripped = raw
+            .replace(CONTROL_AND_BIDI_REGEX, " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+        return if (stripped.length > MAX_TTS_LENGTH) {
+            stripped.substring(0, MAX_TTS_LENGTH)
+        } else {
+            stripped
+        }
+    }
+
+    private fun buildFriendlyLabel(locale: Locale, voice: Voice): String {
         val lang = locale.language.lowercase(Locale.ROOT)
         val country = locale.country.uppercase(Locale.ROOT)
         val base = if (lang == "ar") {
@@ -301,15 +316,21 @@ class VolleyTtsManager(
             "${locale.displayLanguage} (${locale.toLanguageTag()})"
         }
 
-        val modeTag = if (voice.isNetworkConnectionRequired) "إنترنت" else "محلي"
+        val modeTag = if (voice.isNetworkConnectionRequired) "Online" else "Local"
         val shortVoice = voice.name
             .substringAfterLast('-')
             .substringAfterLast('_')
             .uppercase(Locale.ROOT)
+            .take(12)
         return "$base • $modeTag • $shortVoice"
     }
 
     companion object {
-        private const val TAG = "VolleyTtsManager"
+        private const val ACTION_TTS_SETTINGS = "com.android.settings.TTS_SETTINGS"
+        private const val MAX_TTS_LENGTH = 400
+        private val CONTROL_AND_BIDI_REGEX = Regex("[\\u0000-\\u001F\\u007F\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]")
+        private val MULTI_SPACE_REGEX = Regex("\\s+")
+        private val VOICE_NAME_REGEX = Regex("^[a-zA-Z0-9._:-]{1,128}$")
+        private val LOCALE_TAG_REGEX = Regex("^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$")
     }
 }

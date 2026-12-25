@@ -17,6 +17,7 @@ class MainActivity : FlutterActivity() {
 
         storageManager = MatchStorageManager(this)
         screenManager = ScreenManager(this)
+        screenManager.enableTapjackingProtection()
 
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_NAME)
         methodChannel = channel
@@ -31,95 +32,107 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        when (call.method) {
-            // --- Text-To-Speech ---
-            "ttsInit" -> {
-                ttsManager?.initialize()
-                result.success(ttsManager?.getStatus())
-            }
-            "ttsGetStatus" -> {
-                result.success(ttsManager?.getStatus())
-            }
-            "ttsGetVoices" -> {
-                result.success(ttsManager?.getSortedVoices() ?: emptyList<Map<String, Any?>>())
-            }
-            "ttsSetVoice" -> {
-                val voiceName = call.argument<String>("voiceName")
-                val localeTag = call.argument<String>("locale")
-                val ok = ttsManager?.setVoice(voiceName, localeTag) ?: false
-                result.success(ok)
-            }
-            "ttsSpeak" -> {
-                val text = call.argument<String>("text") ?: ""
-                val volume = (call.argument<Double>("volume") ?: 1.0).toFloat()
-                val rate = (call.argument<Double>("rate") ?: 1.0).toFloat()
-                val pitch = (call.argument<Double>("pitch") ?: 1.0).toFloat()
-                val voiceName = call.argument<String>("voiceName")
-                val localeTag = call.argument<String>("locale")
-                val ok = ttsManager?.speak(
-                    text = text,
-                    volume = volume,
-                    rate = rate,
-                    pitch = pitch,
-                    voiceName = voiceName,
-                    localeTag = localeTag,
-                ) ?: false
-                result.success(ok)
-            }
-            "ttsStop" -> {
-                ttsManager?.stop()
-                result.success(true)
-            }
-            "ttsOpenSettings" -> {
-                val ok = ttsManager?.openTtsSettings() ?: false
-                result.success(ok)
-            }
-
-            // --- Local Persistence (SharedPreferences) ---
-            "storageSave" -> {
-                val key = call.argument<String>("key")
-                val value = call.argument<String>("value")
-                if (key == null || value == null) {
-                    result.error("INVALID_ARGS", "key and value are required", null)
-                } else {
-                    result.success(storageManager.saveString(key, value))
+        try {
+            when (call.method) {
+                // --- Text-To-Speech ---
+                "ttsInit" -> {
+                    ttsManager?.initialize()
+                    result.success(ttsManager?.getStatus())
                 }
-            }
-            "storageLoad" -> {
-                val key = call.argument<String>("key")
-                if (key == null) {
-                    result.error("INVALID_ARGS", "key is required", null)
-                } else {
-                    result.success(storageManager.loadString(key))
+                "ttsGetStatus" -> {
+                    result.success(ttsManager?.getStatus())
                 }
-            }
-            "storageRemove" -> {
-                val key = call.argument<String>("key")
-                if (key == null) {
-                    result.error("INVALID_ARGS", "key is required", null)
-                } else {
-                    result.success(storageManager.removeKey(key))
+                "ttsGetVoices" -> {
+                    result.success(ttsManager?.getSortedVoices() ?: emptyList<Map<String, Any?>>())
                 }
-            }
+                "ttsSetVoice" -> {
+                    val voiceName = call.argument<String>("voiceName")
+                    val localeTag = call.argument<String>("locale")
+                    val ok = ttsManager?.setVoice(voiceName, localeTag) ?: false
+                    result.success(ok)
+                }
+                "ttsSpeak" -> {
+                    val text = call.argument<String>("text")
+                    if (text == null) {
+                        result.error("INVALID_ARGS", "text is required", null)
+                        return
+                    }
+                    val rawVolume = call.argument<Double>("volume") ?: 1.0
+                    val rawRate = call.argument<Double>("rate") ?: 1.0
+                    val rawPitch = call.argument<Double>("pitch") ?: 1.0
+                    if (!rawVolume.isFinite() || !rawRate.isFinite() || !rawPitch.isFinite()) {
+                        result.error("INVALID_ARGS", "Audio parameters must be finite", null)
+                        return
+                    }
+                    val voiceName = call.argument<String>("voiceName")
+                    val localeTag = call.argument<String>("locale")
+                    val ok = ttsManager?.speak(
+                        text = text,
+                        volume = rawVolume.toFloat(),
+                        rate = rawRate.toFloat(),
+                        pitch = rawPitch.toFloat(),
+                        voiceName = voiceName,
+                        localeTag = localeTag,
+                    ) ?: false
+                    result.success(ok)
+                }
+                "ttsStop" -> {
+                    ttsManager?.stop()
+                    result.success(true)
+                }
+                "ttsOpenSettings" -> {
+                    val ok = ttsManager?.openTtsSettings() ?: false
+                    result.success(ok)
+                }
 
-            // --- Screen & Orientation ---
-            "screenSetFullscreen" -> {
-                val enabled = call.argument<Boolean>("enabled") ?: false
-                screenManager.setFullscreen(enabled)
-                result.success(true)
-            }
-            "screenSetOrientation" -> {
-                val mode = call.argument<String>("mode") ?: "auto"
-                screenManager.setOrientation(mode)
-                result.success(true)
-            }
-            "screenSetKeepOn" -> {
-                val enabled = call.argument<Boolean>("enabled") ?: true
-                screenManager.setKeepScreenOn(enabled)
-                result.success(true)
-            }
+                // --- Local Persistence (Keystore HMAC-protected SharedPreferences) ---
+                "storageSave" -> {
+                    val key = call.argument<String>("key")
+                    val value = call.argument<String>("value")
+                    if (key.isNullOrBlank() || value == null) {
+                        result.error("INVALID_ARGS", "Valid key and value are required", null)
+                    } else {
+                        result.success(storageManager.saveString(key, value))
+                    }
+                }
+                "storageLoad" -> {
+                    val key = call.argument<String>("key")
+                    if (key.isNullOrBlank()) {
+                        result.error("INVALID_ARGS", "Valid key is required", null)
+                    } else {
+                        result.success(storageManager.loadString(key))
+                    }
+                }
+                "storageRemove" -> {
+                    val key = call.argument<String>("key")
+                    if (key.isNullOrBlank()) {
+                        result.error("INVALID_ARGS", "Valid key is required", null)
+                    } else {
+                        result.success(storageManager.removeKey(key))
+                    }
+                }
 
-            else -> result.notImplemented()
+                // --- Screen & Orientation ---
+                "screenSetFullscreen" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    screenManager.setFullscreen(enabled)
+                    result.success(true)
+                }
+                "screenSetOrientation" -> {
+                    val mode = call.argument<String>("mode") ?: "auto"
+                    screenManager.setOrientation(mode)
+                    result.success(true)
+                }
+                "screenSetKeepOn" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    screenManager.setKeepScreenOn(enabled)
+                    result.success(true)
+                }
+
+                else -> result.notImplemented()
+            }
+        } catch (_: Exception) {
+            result.error("INTERNAL_ERROR", "Operation failed safely", null)
         }
     }
 

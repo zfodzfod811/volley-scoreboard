@@ -5,18 +5,19 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: read-all
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -28,6 +29,15 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Security baseline check
+        run: |
+          grep -q 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml
+          grep -q 'android:usesCleartextTraffic="false"' android/app/src/main/AndroidManifest.xml
+          grep -q 'isMinifyEnabled = true' android/app/build.gradle.kts
+          grep -q 'HmacSHA256' android/app/src/main/kotlin/com/volley/scoreboard/volley_scoreboard/MatchStorageManager.kt
+          grep -q 'filterTouchesWhenObscured = true' android/app/src/main/kotlin/com/volley/scoreboard/volley_scoreboard/ScreenManager.kt
+          echo "All static security hardening checks passed."
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -37,7 +47,7 @@ jobs:
       - name: Run tests
         run: flutter test
 
-      - name: Build release APK
+      - name: Build hardened release APK (R8 enabled)
         run: flutter build apk --release
 
       - name: Prepare APK file
@@ -52,16 +62,15 @@ jobs:
       - name: Publish APK Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.0
-          name: "Volley Score v2.0.0"
+          tag_name: v2.1.0
+          name: "Volley Score v2.1.0 (Security Hardened)"
           body: |
-            تحديث رئيسي لتطبيق **Volley Score** (Flutter + Kotlin):
-            - اسم التطبيق بالإنجليزية **Volley Score** وأيقونة جديدة للاعب يضرب كرة الطائرة.
-            - أزرار `+1 نقطة` و`-1 نقطة` متساوية 50/50 بالعرض والارتفاع مع إصلاح اتجاه `-1` في العربية.
-            - مؤشر إرسال حصري للفريق المرسل (شارة **في الإرسال** قابلة للتبديل يدوياً + رسم متجه للاعب الإرسال).
-            - قوانين **FIVB** الكاملة: انتقال الإرسال (Side-out)، نقطة الشوط / نقطة المباراة / تمديد (Deuce)، تبديل الملاعب تلقائياً بعد كل شوط وعند النقطة 8 في الشوط الفاصل، وعدّاد وقت مستقطع (2×30 ثانية لكل فريق في الشوط).
-            - دعم 4 لغات (**العربية RTL**، **English**، **Français**، **Español**) مع تبديل الاتجاه ونداء TTS تلقائياً.
-            - إصلاح حواف `SafeArea` في شاشة الإعدادات وتحديث سجل التراجع `Undo` ليستعيد كل التفاصيل.
+            نسخة **Volley Score v2.1.0** المفحوصة والمحصّنة أمنياً (Flutter + Kotlin):
+            - حماية التخزين المحلي بتحقق سلامة **HMAC-SHA256** باستخدام **Android Keystore** لكشف أي تلاعب في البيانات مع قائمة مفاتيح مسموحة (`ALLOWED_KEYS`) وحد حجم `256 KB`.
+            - تعطيل النسخ الاحتياطي واستخراج البيانات (`allowBackup="false"`, `fullBackupContent="false"`, `dataExtractionRules`) وتعطيل `HTTP` غير المشفّر (`usesCleartextTraffic="false"` + `network_security_config.xml`).
+            - تفعيل التشفير والتقليص البرمجي **R8 / ProGuard** (`isMinifyEnabled = true`, `isShrinkResources = true`) وحماية من **Tapjacking** (`filterTouchesWhenObscured = true`).
+            - تطهير المدخلات من أحرف التحكم وأحرف التلاعب بالاتجاه (**Unicode Bidi Override**) مثل `U+202E`، وتقييد القيم والأطوال والأنواع الرقمية (`NaN/Infinity`) في Dart وKotlin.
+            - فحص أمني تلقائي داخل GitHub Actions قبل كل بناء.
 
             **طريقة التثبيت:** حمّل ملف `volley-scoreboard.apk` أدناه واضغط عليه لتثبيته على هاتف أندرويد.
           files: volley-scoreboard.apk

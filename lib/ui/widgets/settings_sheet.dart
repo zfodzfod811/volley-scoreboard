@@ -779,12 +779,14 @@ class _TeamEditorCard extends StatelessWidget {
           const SizedBox(height: 10),
           TextField(
             controller: controller,
+            maxLength: 40,
             textInputAction: TextInputAction.done,
             onSubmitted: onSubmitted,
             decoration: InputDecoration(
               labelText: nameLabel,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               isDense: true,
+              counterText: '',
             ),
           ),
           const SizedBox(height: 12),

@@ -9,10 +9,16 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 
 /**
- * Manages immersive fullscreen display, orientation locking (landscape/portrait/auto),
- * and keep-screen-on flag for courtside scoreboard operation.
+ * Manages immersive fullscreen display, allowlisted orientation locking,
+ * keep-screen-on flag, and Tapjacking overlay protection.
  */
 class ScreenManager(private val activity: Activity) {
+
+    fun enableTapjackingProtection() {
+        activity.runOnUiThread {
+            activity.window?.decorView?.filterTouchesWhenObscured = true
+        }
+    }
 
     fun setFullscreen(enabled: Boolean) {
         activity.runOnUiThread {
@@ -43,6 +49,7 @@ class ScreenManager(private val activity: Activity) {
     }
 
     fun setOrientation(mode: String) {
+        if (mode !in ALLOWED_ORIENTATIONS) return
         activity.runOnUiThread {
             activity.requestedOrientation = when (mode) {
                 "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -60,5 +67,9 @@ class ScreenManager(private val activity: Activity) {
                 activity.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
+    }
+
+    companion object {
+        private val ALLOWED_ORIENTATIONS = setOf("auto", "landscape", "portrait")
     }
 }
