@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/match_models.dart';
 import '../services/native_bridge.dart';
 import 'volleyball_rules.dart';
@@ -14,8 +16,9 @@ class MatchController extends ChangeNotifier {
 
   static const String _matchStorageKey = 'match_state_json_v1';
   static const String _ttsStorageKey = 'tts_settings_json_v1';
-  static const int _maxUndoHistory = 80;
-  static const int _maxEventLog = 120;
+  static const int _maxUndoHistory = 100;
+  static const int _maxEventLog = 150;
+  static const int timeoutDurationSeconds = 30;
 
   final NativeBridge? _providedBridge;
   late final NativeBridge _bridge;
@@ -28,11 +31,18 @@ class MatchController extends ChangeNotifier {
   bool _isLoaded = false;
   int _eventSeq = 0;
 
-  // Transient UI feedback pulse for scoreboard animations
+  // Transient UI feedback pulse
   TeamSide? _lastScoredSide;
   int _pulseToken = 0;
   String? _activeBannerText;
+  bool _activeBannerIsCourtSwitch = false;
   int _bannerToken = 0;
+
+  // Optional 30-second timeout countdown timer
+  Timer? _timeoutTimer;
+  TeamSide? _activeTimeoutTeam;
+  int _timeoutSecondsRemaining = 0;
+  bool _timeoutPaused = false;
 
   MatchState get state => _state;
   TtsSettings get ttsSettings => _ttsSettings;
@@ -43,7 +53,16 @@ class MatchController extends ChangeNotifier {
   TeamSide? get lastScoredSide => _lastScoredSide;
   int get pulseToken => _pulseToken;
   String? get activeBannerText => _activeBannerText;
+  bool get activeBannerIsCourtSwitch => _activeBannerIsCourtSwitch;
   int get bannerToken => _bannerToken;
+
+  TeamSide? get activeTimeoutTeam => _activeTimeoutTeam;
+  int get timeoutSecondsRemaining => _timeoutSecondsRemaining;
+  bool get timeoutPaused => _timeoutPaused;
+  bool get hasActiveTimeout => _activeTimeoutTeam != null;
+
+  AppLanguage get language => AppLanguage.fromCode(_state.settings.languageCode);
+  AppLocalizations get l10n => AppLocalizations.of(language);
 
   int get currentTargetPoints => VolleyballRules.targetPointsForSet(
         currentSetNumber: _state.currentSetNumber,
@@ -55,13 +74,13 @@ class MatchController extends ChangeNotifier {
         settings: _state.settings,
       );
 
-  TeamSide? get setPointTeam => VolleyballRules.checkSetPointTeam(
-        scoreA: _state.scoreA,
-        scoreB: _state.scoreB,
+  CriticalPointInfo? get criticalPoint => VolleyballRules.checkCriticalPoint(
+        state: _state,
         targetPoints: currentTargetPoints,
       );
 
   Future<void> initialize() async {
+    await AppLocalizations.preloadAll();
     await _loadPersistedState();
     await _bridge.setKeepScreenOn(_state.settings.keepScreenOn);
     await _bridge.setOrientation(_state.settings.orientation);
@@ -89,12 +108,13 @@ class MatchController extends ChangeNotifier {
   Future<void> refreshVoices() async {
     final voices = await _bridge.getVoices();
     _availableVoices = voices;
-    // Apply saved voice once voices are available
     if (_ttsSettings.voiceName != null || _ttsSettings.voiceLocale != null) {
       await _bridge.setVoice(
         voiceName: _ttsSettings.voiceName,
         locale: _ttsSettings.voiceLocale,
       );
+    } else {
+      await _bridge.setVoice(locale: language.defaultTtsLocale);
     }
     notifyListeners();
   }
@@ -160,9 +180,11 @@ class MatchController extends ChangeNotifier {
       case MatchEventType.setWon:
       case MatchEventType.matchWon:
       case MatchEventType.deuce:
+      case MatchEventType.courtSwitch:
         HapticFeedback.heavyImpact();
       case MatchEventType.milestone5:
       case MatchEventType.tie5:
+      case MatchEventType.timeout:
         HapticFeedback.mediumImpact();
       default:
         HapticFeedback.lightImpact();
@@ -170,29 +192,34 @@ class MatchController extends ChangeNotifier {
   }
 
   Future<void> _announceIfEnabled(String text) async {
-    // Always cut off previous speech first to avoid overlapping rapid calls.
     if (!_ttsSettings.enabled) {
       await _bridge.stopSpeech();
       return;
     }
-    await _bridge.speak(text: text, settings: _ttsSettings);
+    await _bridge.speak(
+      text: text,
+      settings: _ttsSettings.copyWith(
+        voiceLocale: _ttsSettings.voiceLocale ?? language.defaultTtsLocale,
+      ),
+    );
   }
 
-  void _flashBanner(String text) {
+  void _flashBanner(String text, {bool isCourtSwitch = false}) {
     _activeBannerText = text;
+    _activeBannerIsCourtSwitch = isCourtSwitch;
     _bannerToken += 1;
   }
 
-  // --- Match Scoring Actions ---
+  // --- Match Scoring & Official FIVB Rules ---
 
   void addPoint(TeamSide side) {
-    // Stop scoring if the current set or match has already been won.
     if (_state.setWinner != null || _state.matchWinner != null) return;
 
     final snapshot = _state.toSnapshot();
     final eval = VolleyballRules.evaluatePoint(
       currentState: _state,
       scoringSide: side,
+      localizations: l10n,
     );
 
     final newA = _state.scoreA + (side == TeamSide.teamA ? 1 : 0);
@@ -201,6 +228,8 @@ class MatchController extends ChangeNotifier {
     var setsA = _state.setsA;
     var setsB = _state.setsB;
     var completedSets = List<SetRecord>.from(_state.completedSets);
+    var updatedSettings = _state.settings;
+    var courtSwitchedAt8 = _state.courtSwitchedAt8;
 
     if (eval.setWinner != null) {
       if (eval.setWinner == TeamSide.teamA) {
@@ -220,20 +249,48 @@ class MatchController extends ChangeNotifier {
       );
     }
 
-    final event = MatchEvent(
-      id: _nextEventId(),
-      timestampIso: DateTime.now().toIso8601String(),
-      type: eval.eventType,
-      title: eval.eventTitle,
-      subtitle: eval.eventSubtitle,
-      teamSide: eval.setWinner ?? side,
-      announcementText: eval.announcementText,
-      setNumber: _state.currentSetNumber,
-      scoreA: newA,
-      scoreB: newB,
+    var events = _prependEvent(
+      _state.events,
+      MatchEvent(
+        id: _nextEventId(),
+        timestampIso: DateTime.now().toIso8601String(),
+        type: eval.eventType,
+        title: eval.eventTitle,
+        subtitle: eval.eventSubtitle,
+        teamSide: eval.setWinner ?? side,
+        announcementText: eval.announcementText,
+        setNumber: _state.currentSetNumber,
+        scoreA: newA,
+        scoreB: newB,
+      ),
     );
 
-    final lastAnnouncement = eval.announcementText ?? _state.lastAnnouncement;
+    String? spokenAnnouncement = eval.announcementText;
+
+    // FIVB rule: automatic court switch at 8 points in the decisive tie-break set.
+    if (eval.shouldSwitchCourtAt8) {
+      courtSwitchedAt8 = true;
+      updatedSettings = updatedSettings.copyWith(
+        sidesSwapped: !updatedSettings.sidesSwapped,
+      );
+      events = _prependEvent(
+        events,
+        MatchEvent(
+          id: _nextEventId(),
+          timestampIso: DateTime.now().toIso8601String(),
+          type: MatchEventType.courtSwitch,
+          title: l10n.tr('evCourtSwitchTitle'),
+          subtitle: l10n.tr('evCourtSwitchAt8Sub'),
+          setNumber: _state.currentSetNumber,
+          scoreA: newA,
+          scoreB: newB,
+        ),
+      );
+      final switchCall = l10n.tr('ttsCourtSwitch');
+      spokenAnnouncement = spokenAnnouncement != null
+          ? '$spokenAnnouncement، $switchCall'
+          : switchCall;
+    }
 
     _state = _state.copyWith(
       scoreA: newA,
@@ -246,24 +303,59 @@ class MatchController extends ChangeNotifier {
       clearSetWinner: eval.setWinner == null,
       matchWinner: eval.matchWinner,
       clearMatchWinner: eval.matchWinner == null,
-      lastAnnouncement: lastAnnouncement,
-      servingSide: side,
-      events: _prependEvent(_state.events, event),
+      lastAnnouncement: spokenAnnouncement ?? _state.lastAnnouncement,
+      servingSide: eval.nextServingSide,
+      courtSwitchedAt8: courtSwitchedAt8,
+      settings: updatedSettings,
+      events: events,
       undoStack: _pushUndo(_state.undoStack, snapshot),
     );
 
     _lastScoredSide = side;
     _pulseToken += 1;
 
-    if (eval.announcementText != null) {
-      _flashBanner(eval.announcementText!);
-      _announceIfEnabled(eval.announcementText!);
+    if (eval.shouldSwitchCourtAt8) {
+      _flashBanner(l10n.tr('courtSwitchAt8Banner'), isCourtSwitch: true);
+    } else if (spokenAnnouncement != null) {
+      _flashBanner(spokenAnnouncement);
     } else {
-      // Cancel any ongoing previous announcement on rapid follow-up point!
+      _activeBannerText = null;
+      _activeBannerIsCourtSwitch = false;
+    }
+
+    if (spokenAnnouncement != null) {
+      _announceIfEnabled(spokenAnnouncement);
+    } else {
       _bridge.stopSpeech();
     }
 
-    _triggerHaptic(eval.eventType);
+    _triggerHaptic(eval.shouldSwitchCourtAt8 ? MatchEventType.courtSwitch : eval.eventType);
+    notifyListeners();
+    _persistMatch();
+  }
+
+  /// Manually toggles serve ownership between Team A and Team B.
+  void toggleServe() {
+    final next = (_state.servingSide ?? TeamSide.teamA).opposite;
+    setServingSide(next);
+  }
+
+  /// Manually assigns serve ownership (used when tapping serve badge or picking first server).
+  void setServingSide(TeamSide side) {
+    if (_state.servingSide == side &&
+        !(_state.scoreA == 0 && _state.scoreB == 0)) {
+      return;
+    }
+    final snapshot = _state.toSnapshot();
+    final isOpeningPoint = _state.scoreA == 0 && _state.scoreB == 0;
+    _state = _state.copyWith(
+      servingSide: side,
+      setFirstServer: isOpeningPoint ? side : _state.setFirstServer,
+      undoStack: _pushUndo(_state.undoStack, snapshot),
+    );
+    if (_state.settings.hapticEnabled) {
+      HapticFeedback.selectionClick();
+    }
     notifyListeners();
     _persistMatch();
   }
@@ -279,13 +371,12 @@ class MatchController extends ChangeNotifier {
     _applyManualScoreChange(
       newScoreA: nextA,
       newScoreB: nextB,
-      customTitle: 'إنقاص نقطة (-1) • ${_state.teamFor(side).name}',
+      customTitle: l10n.tr('evManualDecTitle', {'team': _state.teamFor(side).name}),
       teamSide: side,
     );
   }
 
-  /// Manually sets current set scores (and optionally previous sets counts),
-  /// automatically recalculating Deuce status and set/match winner state.
+  /// Manually sets current set scores (and optionally previous sets tally).
   void setManualScore({
     required int scoreA,
     required int scoreB,
@@ -302,7 +393,10 @@ class MatchController extends ChangeNotifier {
       newScoreB: clampedB,
       overrideSetsA: clampedSetsA,
       overrideSetsB: clampedSetsB,
-      customTitle: 'تعديل يدوي للنتيجة ($clampedA - $clampedB)',
+      customTitle: l10n.tr('evManualEditTitle', {
+        'scoreA': clampedA,
+        'scoreB': clampedB,
+      }),
     );
   }
 
@@ -326,7 +420,6 @@ class MatchController extends ChangeNotifier {
     final targetPoints = currentTargetPoints;
     final isTieBreak = isCurrentSetTieBreak;
 
-    // Revert the just-completed set record if the current set had ended.
     var setsA = _state.setsA;
     var setsB = _state.setsB;
     var completedSets = List<SetRecord>.from(_state.completedSets);
@@ -389,11 +482,16 @@ class MatchController extends ChangeNotifier {
     if (newSetWinner != null) {
       final wName = _state.teamFor(newSetWinner).name;
       announcement = newMatchWinner != null
-          ? VolleyballRules.matchWonAnnouncement(wName)
-          : VolleyballRules.setWonAnnouncement(wName);
+          ? VolleyballRules.matchWonAnnouncement(wName, l10n)
+          : VolleyballRules.setWonAnnouncement(wName, l10n);
     } else if (newScoreA == newScoreB && newScoreA >= deuceThreshold) {
-      announcement = VolleyballRules.deuceAnnouncement;
+      announcement = VolleyballRules.deuceAnnouncement(l10n);
     }
+
+    final courtSwitchedAt8 = isTieBreak &&
+        (newScoreA >= VolleyballRules.tieBreakCourtSwitchPoint ||
+            newScoreB >= VolleyballRules.tieBreakCourtSwitchPoint) &&
+        _state.courtSwitchedAt8;
 
     final event = MatchEvent(
       id: _nextEventId(),
@@ -401,10 +499,13 @@ class MatchController extends ChangeNotifier {
       type: MatchEventType.manualEdit,
       title: customTitle,
       subtitle: newSetWinner != null
-          ? 'تم حسم الشوط لصالح ${_state.teamFor(newSetWinner).name}'
+          ? l10n.tr('evSetWonTitle', {
+              'set': _state.currentSetNumber,
+              'team': _state.teamFor(newSetWinner).name,
+            })
           : (newIsDeuce
-              ? 'وضع التعادل الحاسم نشط (فرق نقطتين)'
-              : 'الأشواط: $setsA - $setsB'),
+              ? l10n.tr('evDeuceActiveSub')
+              : l10n.tr('evSetsSub', {'setsA': setsA, 'setsB': setsB})),
       teamSide: newSetWinner ?? teamSide,
       announcementText: announcement,
       setNumber: _state.currentSetNumber,
@@ -423,13 +524,18 @@ class MatchController extends ChangeNotifier {
       clearSetWinner: newSetWinner == null,
       matchWinner: newMatchWinner,
       clearMatchWinner: newMatchWinner == null,
+      courtSwitchedAt8: courtSwitchedAt8,
       lastAnnouncement: announcement ?? _state.lastAnnouncement,
       events: _prependEvent(_state.events, event),
       undoStack: _pushUndo(_state.undoStack, snapshot),
     );
 
     _flashBanner(
-      announcement ?? 'تم تعديل النتيجة إلى $newScoreA - $newScoreB',
+      announcement ??
+          l10n.tr('bannerManualEdit', {
+            'scoreA': newScoreA,
+            'scoreB': newScoreB,
+          }),
     );
     if (announcement != null) {
       _announceIfEnabled(announcement);
@@ -441,38 +547,112 @@ class MatchController extends ChangeNotifier {
     _persistMatch();
   }
 
-  /// Undoes the last recorded point, restoring exact previous counters, set state,
-  /// Deuce state, event history consistency, and announcer memory.
+  // --- Timeouts (Max 2 per team per set, 30 seconds each) ---
+
+  bool callTimeout(TeamSide side) {
+    if (_state.setWinner != null || _state.matchWinner != null) return false;
+    final used = _state.timeoutsUsedFor(side);
+    if (used >= MatchState.maxTimeoutsPerSet) {
+      _flashBanner(l10n.tr('timeoutExhausted'));
+      notifyListeners();
+      return false;
+    }
+
+    final snapshot = _state.toSnapshot();
+    final nextUsed = used + 1;
+    final remaining = MatchState.maxTimeoutsPerSet - nextUsed;
+    final teamName = _state.teamFor(side).name;
+
+    final event = MatchEvent(
+      id: _nextEventId(),
+      timestampIso: DateTime.now().toIso8601String(),
+      type: MatchEventType.timeout,
+      title: l10n.tr('evTimeoutTitle', {'team': teamName}),
+      subtitle: l10n.tr('evTimeoutSub', {'remaining': remaining}),
+      teamSide: side,
+      announcementText: l10n.tr('ttsTimeout', {'team': teamName}),
+      setNumber: _state.currentSetNumber,
+      scoreA: _state.scoreA,
+      scoreB: _state.scoreB,
+    );
+
+    _state = _state.copyWith(
+      timeoutsUsedA: side == TeamSide.teamA ? nextUsed : _state.timeoutsUsedA,
+      timeoutsUsedB: side == TeamSide.teamB ? nextUsed : _state.timeoutsUsedB,
+      events: _prependEvent(_state.events, event),
+      undoStack: _pushUndo(_state.undoStack, snapshot),
+    );
+
+    _startTimeoutCountdown(side);
+    _announceIfEnabled(l10n.tr('ttsTimeout', {'team': teamName}));
+    _triggerHaptic(MatchEventType.timeout);
+    notifyListeners();
+    _persistMatch();
+    return true;
+  }
+
+  void _startTimeoutCountdown(TeamSide side) {
+    _timeoutTimer?.cancel();
+    _activeTimeoutTeam = side;
+    _timeoutSecondsRemaining = timeoutDurationSeconds;
+    _timeoutPaused = false;
+    _timeoutTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_timeoutPaused) return;
+      if (_timeoutSecondsRemaining <= 1) {
+        timer.cancel();
+        _timeoutSecondsRemaining = 0;
+        _activeTimeoutTeam = null;
+        _flashBanner(l10n.tr('timeoutFinished'));
+        _announceIfEnabled(l10n.tr('ttsTimeoutEnd'));
+        if (_state.settings.hapticEnabled) {
+          HapticFeedback.heavyImpact();
+        }
+        notifyListeners();
+      } else {
+        _timeoutSecondsRemaining -= 1;
+        notifyListeners();
+      }
+    });
+  }
+
+  void togglePauseTimeout() {
+    if (_activeTimeoutTeam == null) return;
+    _timeoutPaused = !_timeoutPaused;
+    notifyListeners();
+  }
+
+  void dismissTimeout() {
+    _timeoutTimer?.cancel();
+    _timeoutTimer = null;
+    _activeTimeoutTeam = null;
+    _timeoutSecondsRemaining = 0;
+    _timeoutPaused = false;
+    notifyListeners();
+  }
+
+  /// Restores full previous snapshot (score, sets, serve, timeouts, court switch).
   void undoLastPoint() {
     if (_state.undoStack.isEmpty) return;
 
     final updatedUndo = List<ScoreSnapshot>.from(_state.undoStack);
     final previous = updatedUndo.removeLast();
 
-    // Immediately cut off any active speech from the undone point.
     _bridge.stopSpeech();
 
     final trimmedEvents = List<MatchEvent>.from(_state.events);
-    if (trimmedEvents.isNotEmpty) {
-      // Remove the latest scoring or manual edit event so the match log stays accurate after undo.
-      final first = trimmedEvents.first;
-      if (first.type == MatchEventType.point ||
-          first.type == MatchEventType.milestone5 ||
-          first.type == MatchEventType.tie5 ||
-          first.type == MatchEventType.deuce ||
-          first.type == MatchEventType.setWon ||
-          first.type == MatchEventType.matchWon ||
-          first.type == MatchEventType.manualEdit) {
-        trimmedEvents.removeAt(0);
-      }
+    while (trimmedEvents.length > previous.eventsCount && trimmedEvents.isNotEmpty) {
+      trimmedEvents.removeAt(0);
     }
 
     final undoEvent = MatchEvent(
       id: _nextEventId(),
       timestampIso: DateTime.now().toIso8601String(),
       type: MatchEventType.undo,
-      title: 'تراجع عن آخر نقطة',
-      subtitle: 'النتيجة الآن ${previous.scoreA} - ${previous.scoreB}',
+      title: l10n.tr('evUndoTitle'),
+      subtitle: l10n.tr('evUndoSub', {
+        'scoreA': previous.scoreA,
+        'scoreB': previous.scoreB,
+      }),
       setNumber: previous.currentSetNumber,
       scoreA: previous.scoreA,
       scoreB: previous.scoreB,
@@ -494,13 +674,24 @@ class MatchController extends ChangeNotifier {
       clearLastAnnouncement: previous.lastAnnouncement == null,
       servingSide: previous.servingSide,
       clearServingSide: previous.servingSide == null,
+      setFirstServer: previous.setFirstServer,
+      timeoutsUsedA: previous.timeoutsUsedA,
+      timeoutsUsedB: previous.timeoutsUsedB,
+      courtSwitchedAt8: previous.courtSwitchedAt8,
+      settings: _state.settings.copyWith(sidesSwapped: previous.sidesSwapped),
       events: _prependEvent(trimmedEvents, undoEvent),
       undoStack: updatedUndo,
     );
 
-    _flashBanner('تم التراجع • النتيجة ${previous.scoreA} - ${previous.scoreB}');
+    _flashBanner(l10n.tr('bannerUndo', {
+      'scoreA': previous.scoreA,
+      'scoreB': previous.scoreB,
+    }));
     if (_state.settings.announceUndo) {
-      _announceIfEnabled('تم التراجع، النتيجة الآن ${previous.scoreA} مقابل ${previous.scoreB}');
+      _announceIfEnabled(l10n.tr('ttsUndo', {
+        'scoreA': previous.scoreA,
+        'scoreB': previous.scoreB,
+      }));
     }
 
     if (_state.settings.hapticEnabled) {
@@ -510,28 +701,57 @@ class MatchController extends ChangeNotifier {
     _persistMatch();
   }
 
-  /// Starts the next set after a set ends (preserves match history & completed sets).
-  void startNextSet() {
+  /// Starts next set: alternates initial server (or uses manual choice), resets timeouts,
+  /// and automatically switches court sides when FIVB autoCourtSwitch is enabled.
+  void startNextSet({TeamSide? firstServer}) {
     if (_state.setWinner == null || _state.matchWinner != null) return;
+    dismissTimeout();
 
     final nextSetNumber = _state.currentSetNumber + 1;
     final nextIsTieBreak = VolleyballRules.isTieBreakSet(
       currentSetNumber: nextSetNumber,
       settings: _state.settings,
     );
+    final nextFirstServer = firstServer ?? _state.setFirstServer.opposite;
+    final willSwitchSides = _state.settings.autoCourtSwitch;
+    final nextSettings = willSwitchSides
+        ? _state.settings.copyWith(sidesSwapped: !_state.settings.sidesSwapped)
+        : _state.settings;
 
-    final startEvent = MatchEvent(
-      id: _nextEventId(),
-      timestampIso: DateTime.now().toIso8601String(),
-      type: MatchEventType.info,
-      title: nextIsTieBreak
-          ? 'بدء الشوط $nextSetNumber الحاسم (15 نقطة)'
-          : 'بدء الشوط $nextSetNumber (25 نقطة)',
-      subtitle: 'نتيجة الأشواط ${_state.setsA} - ${_state.setsB}',
-      setNumber: nextSetNumber,
-      scoreA: 0,
-      scoreB: 0,
+    var events = _prependEvent(
+      _state.events,
+      MatchEvent(
+        id: _nextEventId(),
+        timestampIso: DateTime.now().toIso8601String(),
+        type: MatchEventType.info,
+        title: nextIsTieBreak
+            ? l10n.tr('evStartTieBreakTitle', {'set': nextSetNumber})
+            : l10n.tr('evStartSetTitle', {'set': nextSetNumber}),
+        subtitle: l10n.tr('evSetsSub', {
+          'setsA': _state.setsA,
+          'setsB': _state.setsB,
+        }),
+        setNumber: nextSetNumber,
+        scoreA: 0,
+        scoreB: 0,
+      ),
     );
+
+    if (willSwitchSides) {
+      events = _prependEvent(
+        events,
+        MatchEvent(
+          id: _nextEventId(),
+          timestampIso: DateTime.now().toIso8601String(),
+          type: MatchEventType.courtSwitch,
+          title: l10n.tr('evCourtSwitchTitle'),
+          subtitle: l10n.tr('evCourtSwitchSetSub'),
+          setNumber: nextSetNumber,
+          scoreA: 0,
+          scoreB: 0,
+        ),
+      );
+    }
 
     _bridge.stopSpeech();
     _state = _state.copyWith(
@@ -541,33 +761,42 @@ class MatchController extends ChangeNotifier {
       isDeuce: false,
       clearSetWinner: true,
       clearLastAnnouncement: true,
-      clearServingSide: true,
-      events: _prependEvent(_state.events, startEvent),
+      servingSide: nextFirstServer,
+      setFirstServer: nextFirstServer,
+      timeoutsUsedA: 0,
+      timeoutsUsedB: 0,
+      courtSwitchedAt8: false,
+      settings: nextSettings,
+      events: events,
       undoStack: const [],
     );
 
-    final msg = nextIsTieBreak
-        ? 'بداية الشوط الحاسم حتى خمسة عشر نقطة'
-        : 'بداية الشوط رقم $nextSetNumber';
-    _flashBanner(msg);
+    _flashBanner(
+      willSwitchSides
+          ? l10n.tr('courtSwitchBanner')
+          : (nextIsTieBreak
+              ? l10n.tr('bannerStartTieBreak')
+              : l10n.tr('bannerStartSet', {'set': nextSetNumber})),
+      isCourtSwitch: willSwitchSides,
+    );
     notifyListeners();
     _persistMatch();
   }
 
   void resetCurrentSet() {
+    dismissTimeout();
     _bridge.stopSpeech();
     final event = MatchEvent(
       id: _nextEventId(),
       timestampIso: DateTime.now().toIso8601String(),
       type: MatchEventType.resetSet,
-      title: 'إعادة ضبط الشوط ${_state.currentSetNumber}',
-      subtitle: 'تم تصفير نقاط الشوط الحالي',
+      title: l10n.tr('evResetSetTitle', {'set': _state.currentSetNumber}),
+      subtitle: l10n.tr('evResetSetSub'),
       setNumber: _state.currentSetNumber,
       scoreA: 0,
       scoreB: 0,
     );
 
-    // If the current set had just been finalized, revert that set's win count & record.
     var setsA = _state.setsA;
     var setsB = _state.setsB;
     var completed = List<SetRecord>.from(_state.completedSets);
@@ -589,24 +818,31 @@ class MatchController extends ChangeNotifier {
       clearSetWinner: true,
       clearMatchWinner: true,
       clearLastAnnouncement: true,
-      clearServingSide: true,
+      servingSide: _state.setFirstServer,
+      timeoutsUsedA: 0,
+      timeoutsUsedB: 0,
+      courtSwitchedAt8: false,
       events: _prependEvent(_state.events, event),
       undoStack: const [],
     );
 
-    _flashBanner('تم تصفير الشوط ${_state.currentSetNumber}');
+    _flashBanner(l10n.tr('bannerResetSet', {'set': _state.currentSetNumber}));
     notifyListeners();
     _persistMatch();
   }
 
   void resetMatch() {
+    dismissTimeout();
     _bridge.stopSpeech();
     final event = MatchEvent(
       id: _nextEventId(),
       timestampIso: DateTime.now().toIso8601String(),
       type: MatchEventType.resetMatch,
-      title: 'إعادة ضبط المباراة كاملة',
-      subtitle: 'مباراة جديدة بين ${_state.teamA.name} و${_state.teamB.name}',
+      title: l10n.tr('evResetMatchTitle'),
+      subtitle: l10n.tr('evResetMatchSub', {
+        'teamA': _state.teamA.name,
+        'teamB': _state.teamB.name,
+      }),
       setNumber: 1,
       scoreA: 0,
       scoreB: 0,
@@ -625,13 +861,17 @@ class MatchController extends ChangeNotifier {
       setWinner: null,
       matchWinner: null,
       lastAnnouncement: null,
-      servingSide: null,
+      servingSide: TeamSide.teamA,
+      setFirstServer: TeamSide.teamA,
+      timeoutsUsedA: 0,
+      timeoutsUsedB: 0,
+      courtSwitchedAt8: false,
       events: [event],
       undoStack: const [],
       settings: _state.settings.copyWith(sidesSwapped: false),
     );
 
-    _flashBanner('مباراة جديدة جاهزة');
+    _flashBanner(l10n.tr('bannerNewMatch'));
     notifyListeners();
     _persistMatch();
   }
@@ -649,7 +889,36 @@ class MatchController extends ChangeNotifier {
     _persistMatch();
   }
 
-  // --- Team & Settings ---
+  // --- Team, Language & Settings ---
+
+  Future<void> setLanguage(AppLanguage nextLang) async {
+    if (nextLang.code == _state.settings.languageCode) return;
+
+    // Update default team names smoothly only if user hasn't customized them.
+    final prevL10n = l10n;
+    final nextL10n = AppLocalizations.of(nextLang);
+    var nextTeamA = _state.teamA;
+    var nextTeamB = _state.teamB;
+    if (_state.teamA.name == prevL10n.tr('defaultTeamA')) {
+      nextTeamA = nextTeamA.copyWith(name: nextL10n.tr('defaultTeamA'));
+    }
+    if (_state.teamB.name == prevL10n.tr('defaultTeamB')) {
+      nextTeamB = nextTeamB.copyWith(name: nextL10n.tr('defaultTeamB'));
+    }
+
+    _state = _state.copyWith(
+      teamA: nextTeamA,
+      teamB: nextTeamB,
+      settings: _state.settings.copyWith(languageCode: nextLang.code),
+    );
+
+    // Switch Kotlin TTS voice locale to match the newly selected UI language.
+    _ttsSettings = _ttsSettings.copyWith(clearVoice: true);
+    await _bridge.setVoice(locale: nextLang.defaultTtsLocale);
+    await _persistTts();
+    await _persistMatch();
+    notifyListeners();
+  }
 
   void updateTeams({
     String? teamAName,
@@ -709,9 +978,9 @@ class MatchController extends ChangeNotifier {
     _ttsSettings = _ttsSettings.copyWith(enabled: nextEnabled);
     if (!nextEnabled) {
       _bridge.stopSpeech();
-      _flashBanner('تم كتم النداء الصوتي');
+      _flashBanner(l10n.tr('mutedBanner'));
     } else {
-      _flashBanner('تم تشغيل النداء الصوتي');
+      _flashBanner(l10n.tr('unmutedBanner'));
     }
     notifyListeners();
     _persistTts();
@@ -724,18 +993,27 @@ class MatchController extends ChangeNotifier {
           scoreA: _state.scoreA,
           teamBName: _state.teamB.name,
           scoreB: _state.scoreB,
+          l10n: l10n,
         );
     _flashBanner(text);
-    // Allow manual replay even if user clicked the replay icon explicitly,
-    // while keeping mute state respected unless they want to test.
     if (_ttsSettings.enabled) {
-      await _bridge.speak(text: text, settings: _ttsSettings);
+      await _bridge.speak(
+        text: text,
+        settings: _ttsSettings.copyWith(
+          voiceLocale: _ttsSettings.voiceLocale ?? language.defaultTtsLocale,
+        ),
+      );
     }
     notifyListeners();
   }
 
   Future<void> speakPreview(String text) async {
-    await _bridge.speak(text: text, settings: _ttsSettings);
+    await _bridge.speak(
+      text: text,
+      settings: _ttsSettings.copyWith(
+        voiceLocale: _ttsSettings.voiceLocale ?? language.defaultTtsLocale,
+      ),
+    );
   }
 
   Future<void> updateTtsSettings(TtsSettings newSettings) async {
@@ -747,7 +1025,7 @@ class MatchController extends ChangeNotifier {
     } else if (voiceChanged) {
       await _bridge.setVoice(
         voiceName: newSettings.voiceName,
-        locale: newSettings.voiceLocale,
+        locale: newSettings.voiceLocale ?? language.defaultTtsLocale,
       );
     }
     notifyListeners();
@@ -778,11 +1056,17 @@ class MatchController extends ChangeNotifier {
       OrientationPreference.portrait => OrientationPreference.auto,
     };
     updateMatchSettings(_state.settings.copyWith(orientation: next));
-    _flashBanner('اتجاه الشاشة: ${next.label}');
+    final modeLabel = switch (next) {
+      OrientationPreference.auto => l10n.tr('orientationAuto'),
+      OrientationPreference.landscape => l10n.tr('orientationLandscape'),
+      OrientationPreference.portrait => l10n.tr('orientationPortrait'),
+    };
+    _flashBanner(l10n.tr('orientationChangedBanner', {'mode': modeLabel}));
   }
 
   @override
   void dispose() {
+    _timeoutTimer?.cancel();
     _bridge.stopSpeech();
     if (_providedBridge == null) {
       _bridge.dispose();

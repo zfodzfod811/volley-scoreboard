@@ -44,15 +44,16 @@ class _VolleyScoreboardAppState extends State<VolleyScoreboardApp> {
       listenable: _controller,
       builder: (context, _) {
         final isDark = _controller.state.settings.darkMode;
+        final textDirection = _controller.language.textDirection;
         return MaterialApp(
-          title: 'لوحة نتائج كرة الطائرة',
+          title: 'Volley Score',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
           themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
           builder: (context, child) {
             return Directionality(
-              textDirection: TextDirection.rtl,
+              textDirection: textDirection,
               child: child ?? const SizedBox.shrink(),
             );
           },

@@ -6,8 +6,8 @@ import '../../logic/volleyball_rules.dart';
 import '../../models/match_models.dart';
 import '../theme/app_theme.dart';
 
-/// Arabic RTL dialog allowing the referee to directly increase, decrease, or
-/// type exact current-set scores and previous-sets tally.
+/// Localized dialog allowing the referee to increase, decrease, or type exact
+/// current-set scores and completed-sets balance.
 class EditScoreDialog extends StatefulWidget {
   const EditScoreDialog({super.key, required this.controller});
 
@@ -17,7 +17,7 @@ class EditScoreDialog extends StatefulWidget {
     return showDialog<void>(
       context: context,
       builder: (_) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: controller.language.textDirection,
         child: EditScoreDialog(controller: controller),
       ),
     );
@@ -95,6 +95,7 @@ class _EditScoreDialogState extends State<EditScoreDialog> {
   @override
   Widget build(BuildContext context) {
     final state = widget.controller.state;
+    final l10n = widget.controller.l10n;
     final c = ScoreboardColors.of(context);
     final target = widget.controller.currentTargetPoints;
     final previewWinner = VolleyballRules.checkSetWinner(
@@ -102,6 +103,11 @@ class _EditScoreDialogState extends State<EditScoreDialog> {
       scoreB: _scoreB,
       targetPoints: target,
     );
+    final previewIsMatchWin = previewWinner != null &&
+        state.settings.format.setsToWin > 0 &&
+        ((previewWinner == TeamSide.teamA ? _setsA : _setsB) +
+                (state.setWinner == previewWinner ? 0 : 1)) >=
+            state.settings.format.setsToWin;
     final previewDeuce = previewWinner == null &&
         VolleyballRules.isInDeuceMode(
           scoreA: _scoreA,
@@ -116,9 +122,11 @@ class _EditScoreDialogState extends State<EditScoreDialog> {
         children: [
           Icon(Icons.edit_rounded, color: Theme.of(context).colorScheme.primary),
           const SizedBox(width: 8),
-          Text(
-            'تعديل النتيجة يدوياً',
-            style: TextStyle(fontWeight: FontWeight.w800, color: c.textPrimary),
+          Expanded(
+            child: Text(
+              l10n.tr('editScore'),
+              style: TextStyle(fontWeight: FontWeight.w800, color: c.textPrimary),
+            ),
           ),
         ],
       ),
@@ -130,7 +138,10 @@ class _EditScoreDialogState extends State<EditScoreDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'نقاط الشوط الحالي (الشوط ${state.currentSetNumber} • الهدف $target)',
+                l10n.tr('currentSetScores', {
+                  'set': state.currentSetNumber,
+                  'target': target,
+                }),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -143,6 +154,8 @@ class _EditScoreDialogState extends State<EditScoreDialog> {
                 teamColor: Color(state.teamA.colorValue),
                 controller: _scoreACtrl,
                 colors: c,
+                decrementTooltip: l10n.tr('decrementPoint'),
+                incrementTooltip: l10n.tr('incrementPoint'),
                 onDecrement: () => _setScore(TeamSide.teamA, _scoreA - 1),
                 onIncrement: () => _setScore(TeamSide.teamA, _scoreA + 1),
                 onChanged: (txt) {
@@ -158,6 +171,8 @@ class _EditScoreDialogState extends State<EditScoreDialog> {
                 teamColor: Color(state.teamB.colorValue),
                 controller: _scoreBCtrl,
                 colors: c,
+                decrementTooltip: l10n.tr('decrementPoint'),
+                incrementTooltip: l10n.tr('incrementPoint'),
                 onDecrement: () => _setScore(TeamSide.teamB, _scoreB - 1),
                 onIncrement: () => _setScore(TeamSide.teamB, _scoreB + 1),
                 onChanged: (txt) {
@@ -169,7 +184,7 @@ class _EditScoreDialogState extends State<EditScoreDialog> {
               ),
               const SizedBox(height: 16),
               Text(
-                'تعديل رصيد الأشواط السابقة',
+                l10n.tr('previousSetsBalance'),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -218,7 +233,9 @@ class _EditScoreDialogState extends State<EditScoreDialog> {
                   child: Row(
                     children: [
                       Icon(
-                        previewWinner != null ? Icons.flag_rounded : Icons.bolt_rounded,
+                        previewWinner != null
+                            ? (previewIsMatchWin ? Icons.emoji_events_rounded : Icons.flag_rounded)
+                            : Icons.bolt_rounded,
                         size: 18,
                         color: previewWinner != null ? c.emerald : c.amber,
                       ),
@@ -226,8 +243,11 @@ class _EditScoreDialogState extends State<EditScoreDialog> {
                       Expanded(
                         child: Text(
                           previewWinner != null
-                              ? 'هذا التعديل يحسم الشوط لصالح ${state.teamFor(previewWinner).name}'
-                              : 'وضع التعادل الحاسم نشط • يلزم فارق نقطتين',
+                              ? l10n.tr(
+                                  previewIsMatchWin ? 'editWillWinMatch' : 'editWillWinSet',
+                                  {'team': state.teamFor(previewWinner).name},
+                                )
+                              : l10n.tr('deuceBanner'),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -246,14 +266,14 @@ class _EditScoreDialogState extends State<EditScoreDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
+          child: Text(l10n.tr('cancel')),
         ),
         FilledButton.icon(
           onPressed: _apply,
           icon: const Icon(Icons.check_rounded, size: 18),
-          label: const Text(
-            'حفظ التعديل',
-            style: TextStyle(fontWeight: FontWeight.w800),
+          label: Text(
+            l10n.tr('saveScore'),
+            style: const TextStyle(fontWeight: FontWeight.w800),
           ),
         ),
       ],
@@ -267,6 +287,8 @@ class _ScoreAdjustRow extends StatelessWidget {
     required this.teamColor,
     required this.controller,
     required this.colors,
+    required this.decrementTooltip,
+    required this.incrementTooltip,
     required this.onDecrement,
     required this.onIncrement,
     required this.onChanged,
@@ -276,6 +298,8 @@ class _ScoreAdjustRow extends StatelessWidget {
   final Color teamColor;
   final TextEditingController controller;
   final ScoreboardColors colors;
+  final String decrementTooltip;
+  final String incrementTooltip;
   final VoidCallback onDecrement;
   final VoidCallback onIncrement;
   final ValueChanged<String> onChanged;
@@ -312,31 +336,34 @@ class _ScoreAdjustRow extends StatelessWidget {
           const SizedBox(width: 6),
           IconButton.filledTonal(
             onPressed: onDecrement,
-            tooltip: 'إنقاص نقطة',
+            tooltip: decrementTooltip,
             icon: const Icon(Icons.remove_rounded),
           ),
           const SizedBox(width: 6),
           SizedBox(
             width: 58,
-            child: TextField(
-              controller: controller,
-              textAlign: TextAlign.center,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(3),
-              ],
-              onChanged: onChanged,
-              style: TextStyle(
-                fontWeight: FontWeight.w900,
-                fontSize: 18,
-                color: colors.textPrimary,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: TextField(
+                controller: controller,
+                textAlign: TextAlign.center,
+                keyboardType: TextInputType.number,
+                inputFormatters: [
+                  FilteringTextInputFormatter.digitsOnly,
+                  LengthLimitingTextInputFormatter(3),
+                ],
+                onChanged: onChanged,
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 18,
+                  color: colors.textPrimary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                ),
               ),
             ),
           ),
@@ -344,7 +371,7 @@ class _ScoreAdjustRow extends StatelessWidget {
           IconButton.filled(
             onPressed: onIncrement,
             style: IconButton.styleFrom(backgroundColor: teamColor, foregroundColor: Colors.white),
-            tooltip: 'زيادة نقطة',
+            tooltip: incrementTooltip,
             icon: const Icon(Icons.add_rounded),
           ),
         ],
@@ -401,13 +428,16 @@ class _SetsStepperTile extends StatelessWidget {
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(
-                  '$value',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 18,
-                    color: colors.textPrimary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    '$value',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 18,
+                      color: colors.textPrimary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ),

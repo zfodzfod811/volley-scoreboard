@@ -1,4 +1,15 @@
+import '../l10n/app_localizations.dart';
 import '../models/match_models.dart';
+
+class CriticalPointInfo {
+  const CriticalPointInfo({
+    required this.team,
+    required this.isMatchPoint,
+  });
+
+  final TeamSide team;
+  final bool isMatchPoint;
+}
 
 class PointEvaluation {
   const PointEvaluation({
@@ -8,6 +19,8 @@ class PointEvaluation {
     required this.isDeuceTieMoment,
     required this.isMultipleOf5Tie,
     required this.isMultipleOf5Milestone,
+    required this.shouldSwitchCourtAt8,
+    required this.nextServingSide,
     required this.setWinner,
     required this.matchWinner,
     required this.eventType,
@@ -22,6 +35,8 @@ class PointEvaluation {
   final bool isDeuceTieMoment;
   final bool isMultipleOf5Tie;
   final bool isMultipleOf5Milestone;
+  final bool shouldSwitchCourtAt8;
+  final TeamSide nextServingSide;
   final TeamSide? setWinner;
   final TeamSide? matchWinner;
   final MatchEventType eventType;
@@ -30,17 +45,18 @@ class PointEvaluation {
   final String? announcementText;
 }
 
-/// Pure, testable volleyball referee rules and Arabic TTS announcement engine.
+/// Official FIVB volleyball scoring rules and localized TTS announcer engine.
 class VolleyballRules {
   const VolleyballRules._();
 
   static const int normalSetTarget = 25;
   static const int tieBreakSetTarget = 15;
+  static const int tieBreakCourtSwitchPoint = 8;
 
-  /// Determines if the current set is the decisive tie-break set (15 points).
-  /// - In Best-of-5: set 5 (when sets are 2-2, or currentSetNumber == 5).
-  /// - In Best-of-3: set 3 (when sets are 1-1, or currentSetNumber == 3).
-  /// - In Open play: false (all sets go to 25 unless switched manually).
+  /// Determines whether the current set is the decisive tie-break set (15 pts).
+  /// - Best of 5: Set 5
+  /// - Best of 3: Set 3
+  /// - Open play: false
   static bool isTieBreakSet({
     required int currentSetNumber,
     required MatchSettings settings,
@@ -60,10 +76,10 @@ class VolleyballRules {
         : normalSetTarget;
   }
 
-  /// Deuce threshold (`24` for 25-point sets, `14` for 15-point tie-break).
+  /// Deuce threshold (`24` for 25-pt sets, `14` for 15-pt tie-break).
   static int deuceThresholdForTarget(int targetPoints) => targetPoints - 1;
 
-  /// Whether the set is currently in Deuce / two-point lead mode.
+  /// True when both teams have reached `targetPoints - 1` (24-24+ or 14-14+).
   static bool isInDeuceMode({
     required int scoreA,
     required int scoreB,
@@ -73,7 +89,7 @@ class VolleyballRules {
     return scoreA >= threshold && scoreB >= threshold;
   }
 
-  /// Returns the winning team if the 2-point margin rule is satisfied.
+  /// Returns winning team when score >= target AND margin >= 2.
   static TeamSide? checkSetWinner({
     required int scoreA,
     required int scoreB,
@@ -88,49 +104,86 @@ class VolleyballRules {
     return null;
   }
 
-  /// Returns which team is on Set Point (1 point away from winning this set).
-  static TeamSide? checkSetPointTeam({
-    required int scoreA,
-    required int scoreB,
+  /// Returns Set Point or Match Point info if either team is 1 point away from winning.
+  static CriticalPointInfo? checkCriticalPoint({
+    required MatchState state,
     required int targetPoints,
   }) {
-    if (checkSetWinner(scoreA: scoreA, scoreB: scoreB, targetPoints: targetPoints) != null) {
+    if (checkSetWinner(
+          scoreA: state.scoreA,
+          scoreB: state.scoreB,
+          targetPoints: targetPoints,
+        ) !=
+        null) {
       return null;
     }
     final threshold = deuceThresholdForTarget(targetPoints);
-    if (scoreA >= threshold && scoreA - scoreB >= 1) return TeamSide.teamA;
-    if (scoreB >= threshold && scoreB - scoreA >= 1) return TeamSide.teamB;
-    return null;
+    TeamSide? candidate;
+    if (state.scoreA >= threshold && state.scoreA - state.scoreB >= 1) {
+      candidate = TeamSide.teamA;
+    } else if (state.scoreB >= threshold && state.scoreB - state.scoreA >= 1) {
+      candidate = TeamSide.teamB;
+    }
+    if (candidate == null) return null;
+
+    final setsToWin = state.settings.format.setsToWin;
+    final isMatchPoint = setsToWin > 0 && (state.setsFor(candidate) + 1) >= setsToWin;
+    return CriticalPointInfo(team: candidate, isMatchPoint: isMatchPoint);
   }
 
-  /// Correct Arabic noun for point counts in TTS announcements:
-  /// - 3..10 (e.g. 5, 10) -> "نقاط"
-  /// - 11+ (e.g. 15, 20, 25, 30) -> "نقطة"
-  static String pointsWord(int count) {
-    final mod100 = count % 100;
-    if (mod100 >= 3 && mod100 <= 10) return 'نقاط';
-    return 'نقطة';
+  /// FIVB court switch at 8 points in the decisive tie-break set (fires once).
+  static bool shouldSwitchCourtAt8({
+    required bool isTieBreak,
+    required bool alreadySwitchedAt8,
+    required bool autoCourtSwitch,
+    required int newScoreA,
+    required int newScoreB,
+    required TeamSide? setWinner,
+  }) {
+    if (!isTieBreak || alreadySwitchedAt8 || !autoCourtSwitch || setWinner != null) {
+      return false;
+    }
+    return newScoreA >= tieBreakCourtSwitchPoint ||
+        newScoreB >= tieBreakCourtSwitchPoint;
+  }
+
+  /// Grammatical noun unit for point counts (Arabic 3..10 uses plural "نقاط", English 1 uses singular).
+  static String pointsWord(int count, AppLocalizations l10n) {
+    if (l10n.language == AppLanguage.ar) {
+      final mod100 = count % 100;
+      return (mod100 >= 3 && mod100 <= 10)
+          ? l10n.tr('ttsMilestonePlural')
+          : l10n.tr('ttsMilestoneSingular');
+    }
+    return count == 1
+        ? l10n.tr('ttsMilestoneSingular')
+        : l10n.tr('ttsMilestonePlural');
   }
 
   static String milestoneAnnouncement({
     required String teamName,
     required int score,
+    required AppLocalizations l10n,
   }) {
-    return 'أكمل $teamName $score ${pointsWord(score)}';
+    return l10n.tr('ttsMilestone', {
+      'team': teamName,
+      'score': score,
+      'unit': pointsWord(score, l10n),
+    });
   }
 
-  static String tie5Announcement(int score) {
-    return 'تعادل نقاط $score مقابل $score';
+  static String tie5Announcement(int score, AppLocalizations l10n) {
+    return l10n.tr('ttsTie5', {'score': score});
   }
 
-  static const String deuceAnnouncement = 'تعادل حاسم، يلزم فارق نقطتين';
+  static String deuceAnnouncement(AppLocalizations l10n) => l10n.tr('ttsDeuce');
 
-  static String setWonAnnouncement(String teamName) {
-    return 'انتهى الشوط لصالح $teamName';
+  static String setWonAnnouncement(String teamName, AppLocalizations l10n) {
+    return l10n.tr('ttsSetWon', {'team': teamName});
   }
 
-  static String matchWonAnnouncement(String teamName) {
-    return 'انتهى الشوط لصالح $teamName، مبروك الفوز بالمباراة';
+  static String matchWonAnnouncement(String teamName, AppLocalizations l10n) {
+    return l10n.tr('ttsMatchWon', {'team': teamName});
   }
 
   static String currentScoreAnnouncement({
@@ -138,19 +191,31 @@ class VolleyballRules {
     required int scoreA,
     required String teamBName,
     required int scoreB,
+    required AppLocalizations l10n,
   }) {
     if (scoreA == scoreB) {
-      return 'التعادل $scoreA مقابل $scoreB';
+      return l10n.tr('ttsCurrentTie', {'score': scoreA});
     }
-    return 'النتيجة: $teamAName $scoreA، مقابل $teamBName $scoreB';
+    return l10n.tr('ttsCurrentScore', {
+      'teamA': teamAName,
+      'scoreA': scoreA,
+      'teamB': teamBName,
+      'scoreB': scoreB,
+    });
   }
 
-  /// Evaluates a single newly scored point and determines rules state, log text,
-  /// and highest-priority non-overlapping Arabic TTS call.
+  /// Evaluates a single newly scored point under official FIVB rules:
+  /// - Side-out serve transition: point winner serves next.
+  /// - 25/15 set targets with mandatory 2-point lead (Deuce).
+  /// - Tie-break court switch trigger at 8 points.
+  /// - Localized priority-ordered TTS announcements (no overlapping calls).
   static PointEvaluation evaluatePoint({
     required MatchState currentState,
     required TeamSide scoringSide,
+    AppLocalizations? localizations,
   }) {
+    final l10n = localizations ??
+        AppLocalizations.of(AppLanguage.fromCode(currentState.settings.languageCode));
     final isTieBreak = isTieBreakSet(
       currentSetNumber: currentState.currentSetNumber,
       settings: currentState.settings,
@@ -177,21 +242,33 @@ class VolleyballRules {
       }
     }
 
+    final switchAt8 = shouldSwitchCourtAt8(
+      isTieBreak: isTieBreak,
+      alreadySwitchedAt8: currentState.courtSwitchedAt8,
+      autoCourtSwitch: currentState.settings.autoCourtSwitch,
+      newScoreA: newA,
+      newScoreB: newB,
+      setWinner: setWinner,
+    );
+
     final isDeuce = setWinner == null &&
         isInDeuceMode(scoreA: newA, scoreB: newB, targetPoints: targetPoints);
     final isDeuceTieMoment =
         setWinner == null && newA == newB && newA >= deuceThreshold;
-    final isMultipleOf5Tie =
-        setWinner == null && !isDeuceTieMoment && newA == newB && newA > 0 && newA % 5 == 0;
-    final isMultipleOf5Milestone =
-        setWinner == null && !isDeuceTieMoment && !isMultipleOf5Tie && scoringScore > 0 && scoringScore % 5 == 0;
+    final isMultipleOf5Tie = setWinner == null &&
+        !isDeuceTieMoment &&
+        newA == newB &&
+        newA > 0 &&
+        newA % 5 == 0;
+    final isMultipleOf5Milestone = setWinner == null &&
+        !isDeuceTieMoment &&
+        !isMultipleOf5Tie &&
+        scoringScore > 0 &&
+        scoringScore % 5 == 0;
 
-    // Priority order prevents conflicting or stacked TTS announcements:
-    // 1. Set / Match won
-    // 2. Deuce tie (24-24+, or 14-14+ in tie-break)
-    // 3. Multiple-of-5 tie (5-5, 10-10, 15-15, 20-20...)
-    // 4. Multiple-of-5 milestone (5, 10, 15, 20, 25...)
-    // 5. Regular point
+    // FIVB Side-out Rule: whichever team wins the rally holds serve next.
+    final nextServingSide = scoringSide;
+
     if (setWinner != null) {
       final winnerTeam = currentState.teamFor(setWinner);
       if (matchWinner != null) {
@@ -202,12 +279,18 @@ class VolleyballRules {
           isDeuceTieMoment: false,
           isMultipleOf5Tie: false,
           isMultipleOf5Milestone: false,
+          shouldSwitchCourtAt8: false,
+          nextServingSide: nextServingSide,
           setWinner: setWinner,
           matchWinner: matchWinner,
           eventType: MatchEventType.matchWon,
-          eventTitle: 'فوز بالمباراة • ${winnerTeam.name}',
-          eventSubtitle: 'حسم الشوط ${currentState.currentSetNumber} بنتيجة $newA - $newB',
-          announcementText: matchWonAnnouncement(winnerTeam.name),
+          eventTitle: l10n.tr('evMatchWonTitle', {'team': winnerTeam.name}),
+          eventSubtitle: l10n.tr('evMatchWonSub', {
+            'set': currentState.currentSetNumber,
+            'scoreA': newA,
+            'scoreB': newB,
+          }),
+          announcementText: matchWonAnnouncement(winnerTeam.name, l10n),
         );
       }
       return PointEvaluation(
@@ -217,12 +300,17 @@ class VolleyballRules {
         isDeuceTieMoment: false,
         isMultipleOf5Tie: false,
         isMultipleOf5Milestone: false,
+        shouldSwitchCourtAt8: false,
+        nextServingSide: nextServingSide,
         setWinner: setWinner,
         matchWinner: null,
         eventType: MatchEventType.setWon,
-        eventTitle: 'حسم الشوط ${currentState.currentSetNumber} • ${winnerTeam.name}',
-        eventSubtitle: 'النتيجة النهائية للشوط $newA - $newB',
-        announcementText: setWonAnnouncement(winnerTeam.name),
+        eventTitle: l10n.tr('evSetWonTitle', {
+          'set': currentState.currentSetNumber,
+          'team': winnerTeam.name,
+        }),
+        eventSubtitle: l10n.tr('evSetWonSub', {'scoreA': newA, 'scoreB': newB}),
+        announcementText: setWonAnnouncement(winnerTeam.name, l10n),
       );
     }
 
@@ -234,12 +322,14 @@ class VolleyballRules {
         isDeuceTieMoment: true,
         isMultipleOf5Tie: false,
         isMultipleOf5Milestone: false,
+        shouldSwitchCourtAt8: switchAt8,
+        nextServingSide: nextServingSide,
         setWinner: null,
         matchWinner: null,
         eventType: MatchEventType.deuce,
-        eventTitle: 'تعادل حاسم ($newA - $newB)',
-        eventSubtitle: 'يلزم فارق نقطتين لحسم الشوط',
-        announcementText: deuceAnnouncement,
+        eventTitle: l10n.tr('evDeuceTitle', {'scoreA': newA, 'scoreB': newB}),
+        eventSubtitle: l10n.tr('evDeuceRuleSub'),
+        announcementText: deuceAnnouncement(l10n),
       );
     }
 
@@ -251,12 +341,14 @@ class VolleyballRules {
         isDeuceTieMoment: false,
         isMultipleOf5Tie: true,
         isMultipleOf5Milestone: false,
+        shouldSwitchCourtAt8: switchAt8,
+        nextServingSide: nextServingSide,
         setWinner: null,
         matchWinner: null,
         eventType: MatchEventType.tie5,
-        eventTitle: 'تعادل $newA - $newB',
-        eventSubtitle: 'سجل ${scoringTeam.name} نقطة التعادل',
-        announcementText: tie5Announcement(newA),
+        eventTitle: l10n.tr('evTieTitle', {'scoreA': newA, 'scoreB': newB}),
+        eventSubtitle: l10n.tr('evTieSub', {'team': scoringTeam.name}),
+        announcementText: tie5Announcement(newA, l10n),
       );
     }
 
@@ -268,19 +360,27 @@ class VolleyballRules {
         isDeuceTieMoment: false,
         isMultipleOf5Tie: false,
         isMultipleOf5Milestone: true,
+        shouldSwitchCourtAt8: switchAt8,
+        nextServingSide: nextServingSide,
         setWinner: null,
         matchWinner: null,
         eventType: MatchEventType.milestone5,
-        eventTitle: 'أكمل ${scoringTeam.name} $scoringScore ${pointsWord(scoringScore)}',
-        eventSubtitle: isDeuce ? 'وضع فارق نقطتين نشط' : 'مضاعفة 5 نقاط',
+        eventTitle: milestoneAnnouncement(
+          teamName: scoringTeam.name,
+          score: scoringScore,
+          l10n: l10n,
+        ),
+        eventSubtitle: isDeuce
+            ? l10n.tr('evDeuceActiveSub')
+            : l10n.tr('evMilestoneSub'),
         announcementText: milestoneAnnouncement(
           teamName: scoringTeam.name,
           score: scoringScore,
+          l10n: l10n,
         ),
       );
     }
 
-    final pointLabel = isDeuce ? 'تقدم حاسم • ${scoringTeam.name}' : 'نقطة • ${scoringTeam.name}';
     return PointEvaluation(
       targetPoints: targetPoints,
       isTieBreak: isTieBreak,
@@ -288,11 +388,15 @@ class VolleyballRules {
       isDeuceTieMoment: false,
       isMultipleOf5Tie: false,
       isMultipleOf5Milestone: false,
+      shouldSwitchCourtAt8: switchAt8,
+      nextServingSide: nextServingSide,
       setWinner: null,
       matchWinner: null,
       eventType: MatchEventType.point,
-      eventTitle: pointLabel,
-      eventSubtitle: isDeuce ? 'يحتاج نقطة إضافية لحسم الشوط' : null,
+      eventTitle: isDeuce
+          ? l10n.tr('evDeuceLead', {'team': scoringTeam.name})
+          : l10n.tr('evPoint', {'team': scoringTeam.name}),
+      eventSubtitle: isDeuce ? l10n.tr('evDeuceSub') : null,
       announcementText: null,
     );
   }

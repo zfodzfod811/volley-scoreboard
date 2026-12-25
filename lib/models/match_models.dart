@@ -12,19 +12,17 @@ enum TeamSide {
 }
 
 enum MatchFormat {
-  bestOf5(setsToWin: 3, maxSets: 5, label: 'أفضل من 5 أشواط'),
-  bestOf3(setsToWin: 2, maxSets: 3, label: 'أفضل من 3 أشواط'),
-  open(setsToWin: 0, maxSets: 0, label: 'لعب مفتوح');
+  bestOf5(setsToWin: 3, maxSets: 5),
+  bestOf3(setsToWin: 2, maxSets: 3),
+  open(setsToWin: 0, maxSets: 0);
 
   const MatchFormat({
     required this.setsToWin,
     required this.maxSets,
-    required this.label,
   });
 
   final int setsToWin;
   final int maxSets;
-  final String label;
 
   String toJson() => name;
 
@@ -37,14 +35,13 @@ enum MatchFormat {
 }
 
 enum OrientationPreference {
-  auto('auto', 'تلقائي'),
-  landscape('landscape', 'أفقي (لوحة ملعب)'),
-  portrait('portrait', 'عمودي (هاتف)');
+  auto('auto'),
+  landscape('landscape'),
+  portrait('portrait');
 
-  const OrientationPreference(this.nativeKey, this.label);
+  const OrientationPreference(this.nativeKey);
 
   final String nativeKey;
-  final String label;
 
   String toJson() => name;
 
@@ -63,6 +60,8 @@ enum MatchEventType {
   deuce,
   setWon,
   matchWon,
+  timeout,
+  courtSwitch,
   manualEdit,
   undo,
   resetSet,
@@ -115,7 +114,7 @@ class TeamConfig {
           : fallbackSide,
       name: (rawName != null && rawName.isNotEmpty)
           ? rawName
-          : (fallbackSide == TeamSide.teamA ? 'الفريق أ' : 'الفريق ب'),
+          : (fallbackSide == TeamSide.teamA ? 'Team A' : 'Team B'),
       colorValue: (json['colorValue'] as int?) ??
           (fallbackSide == TeamSide.teamA ? 0xFF0EA5E9 : 0xFFEF4444),
     );
@@ -227,6 +226,7 @@ class MatchEvent {
   }
 }
 
+/// Complete immutable snapshot pushed onto the Undo stack before every action.
 class ScoreSnapshot {
   const ScoreSnapshot({
     required this.scoreA,
@@ -240,6 +240,11 @@ class ScoreSnapshot {
     required this.matchWinner,
     required this.lastAnnouncement,
     required this.servingSide,
+    required this.setFirstServer,
+    required this.timeoutsUsedA,
+    required this.timeoutsUsedB,
+    required this.courtSwitchedAt8,
+    required this.sidesSwapped,
     required this.eventsCount,
   });
 
@@ -254,6 +259,11 @@ class ScoreSnapshot {
   final TeamSide? matchWinner;
   final String? lastAnnouncement;
   final TeamSide? servingSide;
+  final TeamSide setFirstServer;
+  final int timeoutsUsedA;
+  final int timeoutsUsedB;
+  final bool courtSwitchedAt8;
+  final bool sidesSwapped;
   final int eventsCount;
 
   Map<String, dynamic> toJson() => {
@@ -268,6 +278,11 @@ class ScoreSnapshot {
         'matchWinner': matchWinner?.toJson(),
         'lastAnnouncement': lastAnnouncement,
         'servingSide': servingSide?.toJson(),
+        'setFirstServer': setFirstServer.toJson(),
+        'timeoutsUsedA': timeoutsUsedA,
+        'timeoutsUsedB': timeoutsUsedB,
+        'courtSwitchedAt8': courtSwitchedAt8,
+        'sidesSwapped': sidesSwapped,
         'eventsCount': eventsCount,
       };
 
@@ -294,6 +309,11 @@ class ScoreSnapshot {
       servingSide: json['servingSide'] is String
           ? TeamSide.fromJson(json['servingSide'] as String)
           : null,
+      setFirstServer: TeamSide.fromJson(json['setFirstServer'] as String?),
+      timeoutsUsedA: (json['timeoutsUsedA'] as int?) ?? 0,
+      timeoutsUsedB: (json['timeoutsUsedB'] as int?) ?? 0,
+      courtSwitchedAt8: (json['courtSwitchedAt8'] as bool?) ?? false,
+      sidesSwapped: (json['sidesSwapped'] as bool?) ?? false,
       eventsCount: (json['eventsCount'] as int?) ?? 0,
     );
   }
@@ -302,6 +322,7 @@ class ScoreSnapshot {
 class MatchSettings {
   const MatchSettings({
     this.enableTieBreak15 = true,
+    this.autoCourtSwitch = true,
     this.format = MatchFormat.bestOf5,
     this.keepScreenOn = true,
     this.hapticEnabled = true,
@@ -310,9 +331,11 @@ class MatchSettings {
     this.orientation = OrientationPreference.auto,
     this.announceUndo = false,
     this.announceScoreOnReplayIfEmpty = true,
+    this.languageCode = 'ar',
   });
 
   final bool enableTieBreak15;
+  final bool autoCourtSwitch;
   final MatchFormat format;
   final bool keepScreenOn;
   final bool hapticEnabled;
@@ -321,9 +344,11 @@ class MatchSettings {
   final OrientationPreference orientation;
   final bool announceUndo;
   final bool announceScoreOnReplayIfEmpty;
+  final String languageCode;
 
   MatchSettings copyWith({
     bool? enableTieBreak15,
+    bool? autoCourtSwitch,
     MatchFormat? format,
     bool? keepScreenOn,
     bool? hapticEnabled,
@@ -332,9 +357,11 @@ class MatchSettings {
     OrientationPreference? orientation,
     bool? announceUndo,
     bool? announceScoreOnReplayIfEmpty,
+    String? languageCode,
   }) {
     return MatchSettings(
       enableTieBreak15: enableTieBreak15 ?? this.enableTieBreak15,
+      autoCourtSwitch: autoCourtSwitch ?? this.autoCourtSwitch,
       format: format ?? this.format,
       keepScreenOn: keepScreenOn ?? this.keepScreenOn,
       hapticEnabled: hapticEnabled ?? this.hapticEnabled,
@@ -344,11 +371,13 @@ class MatchSettings {
       announceUndo: announceUndo ?? this.announceUndo,
       announceScoreOnReplayIfEmpty:
           announceScoreOnReplayIfEmpty ?? this.announceScoreOnReplayIfEmpty,
+      languageCode: languageCode ?? this.languageCode,
     );
   }
 
   Map<String, dynamic> toJson() => {
         'enableTieBreak15': enableTieBreak15,
+        'autoCourtSwitch': autoCourtSwitch,
         'format': format.toJson(),
         'keepScreenOn': keepScreenOn,
         'hapticEnabled': hapticEnabled,
@@ -357,11 +386,13 @@ class MatchSettings {
         'orientation': orientation.toJson(),
         'announceUndo': announceUndo,
         'announceScoreOnReplayIfEmpty': announceScoreOnReplayIfEmpty,
+        'languageCode': languageCode,
       };
 
   factory MatchSettings.fromJson(Map<String, dynamic> json) {
     return MatchSettings(
       enableTieBreak15: (json['enableTieBreak15'] as bool?) ?? true,
+      autoCourtSwitch: (json['autoCourtSwitch'] as bool?) ?? true,
       format: MatchFormat.fromJson(json['format'] as String?),
       keepScreenOn: (json['keepScreenOn'] as bool?) ?? true,
       hapticEnabled: (json['hapticEnabled'] as bool?) ?? true,
@@ -371,6 +402,7 @@ class MatchSettings {
       announceUndo: (json['announceUndo'] as bool?) ?? false,
       announceScoreOnReplayIfEmpty:
           (json['announceScoreOnReplayIfEmpty'] as bool?) ?? true,
+      languageCode: (json['languageCode'] as String?) ?? 'ar',
     );
   }
 }
@@ -391,6 +423,12 @@ class TtsVoiceInfo {
   final bool isArabic;
   final bool isNetwork;
   final int quality;
+
+  bool matchesLanguage(String langCode) {
+    final normalized = locale.toLowerCase();
+    final target = langCode.toLowerCase();
+    return normalized == target || normalized.startsWith('$target-');
+  }
 
   factory TtsVoiceInfo.fromMap(Map<dynamic, dynamic> map) {
     return TtsVoiceInfo(
@@ -502,21 +540,27 @@ class MatchState {
     required this.matchWinner,
     required this.lastAnnouncement,
     required this.servingSide,
+    required this.setFirstServer,
+    required this.timeoutsUsedA,
+    required this.timeoutsUsedB,
+    required this.courtSwitchedAt8,
     required this.events,
     required this.undoStack,
     required this.settings,
   });
 
+  static const int maxTimeoutsPerSet = 2;
+
   factory MatchState.initial() => const MatchState(
         teamA: TeamConfig(
           side: TeamSide.teamA,
           name: 'الفريق أ',
-          colorValue: 0xFF0EA5E9, // Vivid Sky Blue
+          colorValue: 0xFF0EA5E9,
         ),
         teamB: TeamConfig(
           side: TeamSide.teamB,
           name: 'الفريق ب',
-          colorValue: 0xFFEF4444, // Vivid Crimson Red
+          colorValue: 0xFFEF4444,
         ),
         scoreA: 0,
         scoreB: 0,
@@ -528,7 +572,11 @@ class MatchState {
         setWinner: null,
         matchWinner: null,
         lastAnnouncement: null,
-        servingSide: null,
+        servingSide: TeamSide.teamA,
+        setFirstServer: TeamSide.teamA,
+        timeoutsUsedA: 0,
+        timeoutsUsedB: 0,
+        courtSwitchedAt8: false,
         events: [],
         undoStack: [],
         settings: MatchSettings(),
@@ -547,6 +595,10 @@ class MatchState {
   final TeamSide? matchWinner;
   final String? lastAnnouncement;
   final TeamSide? servingSide;
+  final TeamSide setFirstServer;
+  final int timeoutsUsedA;
+  final int timeoutsUsedB;
+  final bool courtSwitchedAt8;
   final List<MatchEvent> events;
   final List<ScoreSnapshot> undoStack;
   final MatchSettings settings;
@@ -554,6 +606,10 @@ class MatchState {
   TeamConfig teamFor(TeamSide side) => side == TeamSide.teamA ? teamA : teamB;
   int scoreFor(TeamSide side) => side == TeamSide.teamA ? scoreA : scoreB;
   int setsFor(TeamSide side) => side == TeamSide.teamA ? setsA : setsB;
+  int timeoutsUsedFor(TeamSide side) =>
+      side == TeamSide.teamA ? timeoutsUsedA : timeoutsUsedB;
+  int timeoutsRemainingFor(TeamSide side) =>
+      (maxTimeoutsPerSet - timeoutsUsedFor(side)).clamp(0, maxTimeoutsPerSet);
 
   bool get canUndo => undoStack.isNotEmpty;
 
@@ -569,6 +625,11 @@ class MatchState {
         matchWinner: matchWinner,
         lastAnnouncement: lastAnnouncement,
         servingSide: servingSide,
+        setFirstServer: setFirstServer,
+        timeoutsUsedA: timeoutsUsedA,
+        timeoutsUsedB: timeoutsUsedB,
+        courtSwitchedAt8: courtSwitchedAt8,
+        sidesSwapped: settings.sidesSwapped,
         eventsCount: events.length,
       );
 
@@ -590,6 +651,10 @@ class MatchState {
     bool clearLastAnnouncement = false,
     TeamSide? servingSide,
     bool clearServingSide = false,
+    TeamSide? setFirstServer,
+    int? timeoutsUsedA,
+    int? timeoutsUsedB,
+    bool? courtSwitchedAt8,
     List<MatchEvent>? events,
     List<ScoreSnapshot>? undoStack,
     MatchSettings? settings,
@@ -610,6 +675,10 @@ class MatchState {
           ? null
           : (lastAnnouncement ?? this.lastAnnouncement),
       servingSide: clearServingSide ? null : (servingSide ?? this.servingSide),
+      setFirstServer: setFirstServer ?? this.setFirstServer,
+      timeoutsUsedA: timeoutsUsedA ?? this.timeoutsUsedA,
+      timeoutsUsedB: timeoutsUsedB ?? this.timeoutsUsedB,
+      courtSwitchedAt8: courtSwitchedAt8 ?? this.courtSwitchedAt8,
       events: events ?? this.events,
       undoStack: undoStack ?? this.undoStack,
       settings: settings ?? this.settings,
@@ -630,6 +699,10 @@ class MatchState {
         'matchWinner': matchWinner?.toJson(),
         'lastAnnouncement': lastAnnouncement,
         'servingSide': servingSide?.toJson(),
+        'setFirstServer': setFirstServer.toJson(),
+        'timeoutsUsedA': timeoutsUsedA,
+        'timeoutsUsedB': timeoutsUsedB,
+        'courtSwitchedAt8': courtSwitchedAt8,
         'events': events.map((e) => e.toJson()).toList(),
         'undoStack': undoStack.map((u) => u.toJson()).toList(),
         'settings': settings.toJson(),
@@ -665,7 +738,11 @@ class MatchState {
       lastAnnouncement: json['lastAnnouncement'] as String?,
       servingSide: json['servingSide'] is String
           ? TeamSide.fromJson(json['servingSide'] as String)
-          : null,
+          : TeamSide.teamA,
+      setFirstServer: TeamSide.fromJson(json['setFirstServer'] as String?),
+      timeoutsUsedA: (json['timeoutsUsedA'] as int?) ?? 0,
+      timeoutsUsedB: (json['timeoutsUsedB'] as int?) ?? 0,
+      courtSwitchedAt8: (json['courtSwitchedAt8'] as bool?) ?? false,
       events: eventsRaw
           .whereType<Map<String, dynamic>>()
           .map(MatchEvent.fromJson)
@@ -681,18 +758,17 @@ class MatchState {
   }
 }
 
-/// Curated vibrant high-contrast colors suited for courtside LED scoreboards.
 class TeamColorPalette {
   static const List<({String name, int value})> swatches = [
-    (name: 'أزرق سماوي', value: 0xFF0EA5E9),
-    (name: 'أحمر قرمزي', value: 0xFFEF4444),
-    (name: 'أخضر زمردي', value: 0xFF10B981),
-    (name: 'برتقالي ناري', value: 0xFFF97316),
-    (name: 'بنفسجي ملكي', value: 0xFF8B5CF6),
-    (name: 'ذهبي عنبري', value: 0xFFF59E0B),
-    (name: 'وردي قوي', value: 0xFFEC4899),
-    (name: 'تركوازي', value: 0xFF14B8A6),
-    (name: 'أزرق نيلي', value: 0xFF3B82F6),
-    (name: 'أخضر ليموني', value: 0xFF84CC16),
+    (name: 'Sky Blue', value: 0xFF0EA5E9),
+    (name: 'Crimson', value: 0xFFEF4444),
+    (name: 'Emerald', value: 0xFF10B981),
+    (name: 'Orange', value: 0xFFF97316),
+    (name: 'Royal Purple', value: 0xFF8B5CF6),
+    (name: 'Amber Gold', value: 0xFFF59E0B),
+    (name: 'Pink', value: 0xFFEC4899),
+    (name: 'Teal', value: 0xFF14B8A6),
+    (name: 'Indigo', value: 0xFF3B82F6),
+    (name: 'Lime', value: 0xFF84CC16),
   ];
 }

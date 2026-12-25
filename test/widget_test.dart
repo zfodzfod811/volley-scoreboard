@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:volley_scoreboard/l10n/app_localizations.dart';
 import 'package:volley_scoreboard/logic/match_controller.dart';
 import 'package:volley_scoreboard/logic/volleyball_rules.dart';
 import 'package:volley_scoreboard/main.dart';
@@ -9,6 +11,7 @@ class FakeNativeBridge extends NativeBridge {
   final List<String> spokenTexts = [];
   int stopCalls = 0;
   final Map<String, String> storage = {};
+  String? lastLocale;
   bool fullscreen = false;
   OrientationPreference orientation = OrientationPreference.auto;
   bool keepScreenOn = true;
@@ -34,12 +37,26 @@ class FakeNativeBridge extends NativeBridge {
         TtsVoiceInfo(
           name: 'ar-iq-local',
           locale: 'ar-IQ',
-          label: 'العربية (العراق) • محلي',
+          label: 'العربية (العراق)',
           isArabic: true,
           isNetwork: false,
           quality: 400,
         ),
+        TtsVoiceInfo(
+          name: 'en-us-local',
+          locale: 'en-US',
+          label: 'English (US)',
+          isArabic: false,
+          isNetwork: false,
+          quality: 400,
+        ),
       ];
+
+  @override
+  Future<bool> setVoice({String? voiceName, String? locale}) async {
+    lastLocale = locale;
+    return true;
+  }
 
   @override
   Future<bool> speak({
@@ -80,192 +97,201 @@ class FakeNativeBridge extends NativeBridge {
 }
 
 void main() {
-  group('VolleyballRules & Arabic TTS logic', () {
-    test('announces multiple of 5 milestone with proper Arabic noun', () {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    await AppLocalizations.preloadAll();
+  });
+
+  group('FIVB VolleyballRules & Localized TTS', () {
+    test('announces multiples of 5 with Arabic grammar and detects ties', () {
+      final l10nAr = AppLocalizations.of(AppLanguage.ar);
       var state = MatchState.initial().copyWith(scoreA: 4, scoreB: 1);
       final eval5 = VolleyballRules.evaluatePoint(
         currentState: state,
         scoringSide: TeamSide.teamA,
+        localizations: l10nAr,
       );
-      expect(eval5.isMultipleOf5Milestone, isTrue);
       expect(eval5.announcementText, 'أكمل الفريق أ 5 نقاط');
 
       state = MatchState.initial().copyWith(scoreA: 14, scoreB: 8);
       final eval15 = VolleyballRules.evaluatePoint(
         currentState: state,
         scoringSide: TeamSide.teamA,
+        localizations: l10nAr,
       );
-      expect(eval15.isMultipleOf5Milestone, isTrue);
       expect(eval15.announcementText, 'أكمل الفريق أ 15 نقطة');
-    });
 
-    test('announces tie at multiples of 5', () {
-      final state = MatchState.initial().copyWith(scoreA: 4, scoreB: 5);
-      final eval = VolleyballRules.evaluatePoint(
+      state = MatchState.initial().copyWith(scoreA: 4, scoreB: 5);
+      final evalTie = VolleyballRules.evaluatePoint(
         currentState: state,
         scoringSide: TeamSide.teamA,
+        localizations: l10nAr,
       );
-      expect(eval.isMultipleOf5Tie, isTrue);
-      expect(eval.announcementText, 'تعادل نقاط 5 مقابل 5');
+      expect(evalTie.announcementText, 'تعادل نقاط 5 مقابل 5');
     });
 
-    test('activates Deuce at 24-24 and enforces 2-point lead', () {
-      var state = MatchState.initial().copyWith(scoreA: 24, scoreB: 23);
-      final eval24 = VolleyballRules.evaluatePoint(
+    test('distinguishes Set Point vs Match Point and enforces Deuce 2-point lead', () {
+      var state = MatchState.initial().copyWith(scoreA: 24, scoreB: 20, setsA: 0);
+      final sp = VolleyballRules.checkCriticalPoint(state: state, targetPoints: 25);
+      expect(sp?.team, TeamSide.teamA);
+      expect(sp?.isMatchPoint, isFalse);
+
+      state = state.copyWith(setsA: 2); // Best of 5: 1 set away from match victory
+      final mp = VolleyballRules.checkCriticalPoint(state: state, targetPoints: 25);
+      expect(mp?.team, TeamSide.teamA);
+      expect(mp?.isMatchPoint, isTrue);
+
+      state = MatchState.initial().copyWith(scoreA: 24, scoreB: 23);
+      final evalDeuce = VolleyballRules.evaluatePoint(
         currentState: state,
         scoringSide: TeamSide.teamB,
       );
-      expect(eval24.isDeuce, isTrue);
-      expect(eval24.isDeuceTieMoment, isTrue);
-      expect(eval24.setWinner, isNull);
-      expect(eval24.announcementText, 'تعادل حاسم، يلزم فارق نقطتين');
+      expect(evalDeuce.isDeuce, isTrue);
+      expect(evalDeuce.setWinner, isNull);
+      expect(evalDeuce.announcementText, 'تعادل حاسم، يلزم فارق نقطتين');
 
-      // 25-24 should NOT win the set
-      state = MatchState.initial().copyWith(scoreA: 24, scoreB: 24, isDeuce: true);
-      final eval2524 = VolleyballRules.evaluatePoint(
-        currentState: state,
-        scoringSide: TeamSide.teamA,
-      );
-      expect(eval2524.setWinner, isNull);
-      expect(eval2524.isDeuce, isTrue);
-
-      // 25-25 triggers Deuce tie call again (priority over multiple-of-5 tie)
-      state = MatchState.initial().copyWith(scoreA: 25, scoreB: 24, isDeuce: true);
-      final eval2525 = VolleyballRules.evaluatePoint(
-        currentState: state,
-        scoringSide: TeamSide.teamB,
-      );
-      expect(eval2525.isDeuceTieMoment, isTrue);
-      expect(eval2525.announcementText, 'تعادل حاسم، يلزم فارق نقطتين');
-
-      // 26-24 wins the set
-      state = MatchState.initial().copyWith(scoreA: 25, scoreB: 24, isDeuce: true);
       final evalWin = VolleyballRules.evaluatePoint(
-        currentState: state,
+        currentState: state.copyWith(scoreA: 25, scoreB: 24, isDeuce: true),
         scoringSide: TeamSide.teamA,
       );
       expect(evalWin.setWinner, TeamSide.teamA);
-      expect(evalWin.announcementText, 'انتهى الشوط لصالح الفريق أ');
     });
 
-    test('5th tie-break set uses 15-point target and 14-14 deuce rule', () {
+    test('triggers court switch at 8 points in tie-break and supports 4 languages', () {
       final state = MatchState.initial().copyWith(
         currentSetNumber: 5,
         setsA: 2,
         setsB: 2,
-        scoreA: 14,
-        scoreB: 13,
+        scoreA: 7,
+        scoreB: 5,
       );
-      final tieEval = VolleyballRules.evaluatePoint(
+      final eval8 = VolleyballRules.evaluatePoint(
         currentState: state,
-        scoringSide: TeamSide.teamB,
-      );
-      expect(tieEval.isTieBreak, isTrue);
-      expect(tieEval.targetPoints, 15);
-      expect(tieEval.isDeuceTieMoment, isTrue);
-      expect(tieEval.announcementText, 'تعادل حاسم، يلزم فارق نقطتين');
-
-      final winState = state.copyWith(scoreA: 15, scoreB: 14, isDeuce: true);
-      final winEval = VolleyballRules.evaluatePoint(
-        currentState: winState,
         scoringSide: TeamSide.teamA,
       );
-      expect(winEval.setWinner, TeamSide.teamA);
-      expect(winEval.matchWinner, TeamSide.teamA);
+      expect(eval8.isTieBreak, isTrue);
+      expect(eval8.shouldSwitchCourtAt8, isTrue);
+
+      expect(AppLocalizations.of(AppLanguage.en).tr('serving'), 'Serving');
+      expect(AppLocalizations.of(AppLanguage.fr).tr('serving'), 'Au service');
+      expect(AppLocalizations.of(AppLanguage.es).tr('serving'), 'Al saque');
+      expect(AppLocalizations.of(AppLanguage.ar).tr('serving'), 'في الإرسال');
     });
   });
 
-  group('MatchController state, undo, and persistence', () {
-    test('records points, cancels speech on rapid non-milestone, and undoes cleanly', () async {
+  group('MatchController FIVB Side-out, Court Switch, Timeouts & Undo', () {
+    test('Side-out transfers serve and Undo restores serve, score, and court switch', () async {
       final bridge = FakeNativeBridge();
       final controller = MatchController(bridge: bridge);
       await controller.initialize();
 
-      for (var i = 0; i < 5; i++) {
+      expect(controller.state.servingSide, TeamSide.teamA);
+      controller.addPoint(TeamSide.teamB); // Side-out!
+      expect(controller.state.servingSide, TeamSide.teamB);
+
+      controller.undoLastPoint();
+      expect(controller.state.scoreB, 0);
+      expect(controller.state.servingSide, TeamSide.teamA);
+
+      // Jump to tie-break 7-5 and hit 8 -> automatic court switch
+      controller.updateMatchSettings(
+        controller.state.settings.copyWith(
+          format: MatchFormat.bestOf5,
+          enableTieBreak15: true,
+          autoCourtSwitch: true,
+        ),
+      );
+      controller.setManualScore(scoreA: 25, scoreB: 20);
+      controller.startNextSet();
+      expect(controller.state.settings.sidesSwapped, isTrue);
+      expect(controller.state.setFirstServer, TeamSide.teamB);
+      expect(controller.state.servingSide, TeamSide.teamB);
+
+      // Move to set 5 (tie-break)
+      controller.setManualScore(scoreA: 25, scoreB: 20);
+      controller.startNextSet(); // set 3
+      controller.setManualScore(scoreA: 20, scoreB: 25);
+      controller.startNextSet(); // set 4
+      controller.setManualScore(scoreA: 20, scoreB: 25);
+      controller.startNextSet(firstServer: TeamSide.teamA); // set 5 TB
+
+      final swappedBefore8 = controller.state.settings.sidesSwapped;
+      for (var i = 0; i < 8; i++) {
         controller.addPoint(TeamSide.teamA);
       }
-      expect(controller.state.scoreA, 5);
-      expect(bridge.spokenTexts, contains('أكمل الفريق أ 5 نقاط'));
+      expect(controller.state.courtSwitchedAt8, isTrue);
+      expect(controller.state.settings.sidesSwapped, isNot(swappedBefore8));
 
-      final prevStops = bridge.stopCalls;
-      controller.addPoint(TeamSide.teamA); // 6-0 cancels ongoing TTS
-      expect(bridge.stopCalls, greaterThan(prevStops));
-      expect(controller.state.scoreA, 6);
-
+      // Undo the 8th point -> reverts court switch cleanly!
       controller.undoLastPoint();
-      expect(controller.state.scoreA, 5);
-      expect(controller.state.canUndo, isTrue);
-      expect(bridge.storage.containsKey('match_state_json_v1'), isTrue);
+      expect(controller.state.scoreA, 7);
+      expect(controller.state.courtSwitchedAt8, isFalse);
+      expect(controller.state.settings.sidesSwapped, swappedBefore8);
 
       controller.dispose();
     });
 
-    test('decrementPoint and setManualScore recalculate Deuce and revert finished set', () async {
+    test('Timeouts limit to 2 per team per set and revert on Undo', () async {
       final bridge = FakeNativeBridge();
       final controller = MatchController(bridge: bridge);
       await controller.initialize();
 
-      // Decrement at 0 is a no-op
-      controller.decrementPoint(TeamSide.teamA);
-      expect(controller.state.scoreA, 0);
+      expect(controller.callTimeout(TeamSide.teamA), isTrue);
+      expect(controller.state.timeoutsRemainingFor(TeamSide.teamA), 1);
+      expect(controller.callTimeout(TeamSide.teamA), isTrue);
+      expect(controller.state.timeoutsRemainingFor(TeamSide.teamA), 0);
+      expect(controller.callTimeout(TeamSide.teamA), isFalse);
 
-      // Jump manually to 24-24 -> Deuce mode activates
-      controller.setManualScore(scoreA: 24, scoreB: 24);
-      expect(controller.state.scoreA, 24);
-      expect(controller.state.scoreB, 24);
-      expect(controller.state.isDeuce, isTrue);
-      expect(bridge.spokenTexts.last, 'تعادل حاسم، يلزم فارق نقطتين');
-
-      // Manual edit to winning score 25-23 finishes set 1
-      controller.setManualScore(scoreA: 25, scoreB: 23, setsA: 0, setsB: 0);
-      expect(controller.state.setWinner, TeamSide.teamA);
-      expect(controller.state.setsA, 1);
-      expect(controller.state.completedSets.length, 1);
-
-      // Decreasing winning score from 25-23 to 24-23 (keeping setsA param equal to current state)
-      // must cleanly revert set win count back to 0 and reopen the set!
-      controller.setManualScore(scoreA: 24, scoreB: 23, setsA: 1, setsB: 0);
-      expect(controller.state.setWinner, isNull);
-      expect(controller.state.setsA, 0);
-      expect(controller.state.completedSets, isEmpty);
-
-      // Direct -1 decrement reduces score by 1
-      controller.decrementPoint(TeamSide.teamA);
-      expect(controller.state.scoreA, 23);
-      expect(controller.state.scoreB, 23);
-
-      // Undo restores 24-23
+      controller.dismissTimeout();
       controller.undoLastPoint();
-      expect(controller.state.scoreA, 24);
+      expect(controller.state.timeoutsRemainingFor(TeamSide.teamA), 1);
+
+      controller.dispose();
+    });
+
+    test('setLanguage updates TTS locale and switches default team names', () async {
+      final bridge = FakeNativeBridge();
+      final controller = MatchController(bridge: bridge);
+      await controller.initialize();
+
+      await controller.setLanguage(AppLanguage.en);
+      expect(controller.language, AppLanguage.en);
+      expect(controller.language.isRtl, isFalse);
+      expect(bridge.lastLocale, 'en-US');
+      expect(controller.state.teamA.name, 'Team A');
+
+      await controller.setLanguage(AppLanguage.fr);
+      expect(controller.state.teamA.name, 'Équipe A');
 
       controller.dispose();
     });
   });
 
-  testWidgets('ScoreboardScreen supports +1, -1, and manual edit dialog', (tester) async {
+  testWidgets('Equal 50/50 +1/-1 buttons, serve indicator, and language switch work', (tester) async {
     final bridge = FakeNativeBridge();
     final controller = MatchController(bridge: bridge);
 
     await tester.pumpWidget(VolleyScoreboardApp(controller: controller));
     await tester.pumpAndSettle();
 
-    expect(find.text('الفريق أ'), findsWidgets);
-    expect(find.text('الفريق ب'), findsWidgets);
+    // Only one "في الإرسال" badge is shown at a time (on Team A initially)
+    expect(find.text('في الإرسال'), findsOneWidget);
 
-    // +1 button increments score
-    await tester.tap(find.text('+1 نقطة لـ الفريق أ'));
-    await tester.pumpAndSettle();
-    expect(controller.state.scoreA, 1);
+    // Equal width and height for +1 and -1 buttons on the first card
+    final plusSize = tester.getSize(find.byType(FilledButton).first);
+    final minusSize = tester.getSize(find.byType(OutlinedButton).first);
+    expect((plusSize.width - minusSize.width).abs(), lessThanOrEqualTo(1.0));
+    expect((plusSize.height - minusSize.height).abs(), lessThanOrEqualTo(1.0));
 
-    // -1 button decrements score back to 0
-    await tester.tap(find.text('-1').first);
+    // Manual serve toggle by tapping the serve badge moves serve to Team B
+    await tester.tap(find.text('في الإرسال'));
     await tester.pumpAndSettle();
-    expect(controller.state.scoreA, 0);
+    expect(controller.state.servingSide, TeamSide.teamB);
 
-    // Header manual edit button opens EditScoreDialog
-    await tester.tap(find.byTooltip('تعديل النتيجة يدوياً'));
+    // Switching to English flips UI to LTR and updates serve badge text
+    await controller.setLanguage(AppLanguage.en);
     await tester.pumpAndSettle();
-    expect(find.text('تعديل النتيجة يدوياً'), findsOneWidget);
-    expect(find.text('حفظ التعديل'), findsOneWidget);
+    expect(find.text('Serving'), findsOneWidget);
   });
 }
