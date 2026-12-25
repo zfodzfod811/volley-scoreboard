@@ -1,0 +1,315 @@
+package com.volley.scoreboard.volley_scoreboard
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import android.util.Log
+import java.util.Locale
+import java.util.UUID
+
+/**
+ * Manages Android native TextToSpeech with Arabic voice/dialect selection,
+ * immediate queue flushing (no overlapping calls on rapid points), volume,
+ * speech rate, and pitch controls.
+ */
+class VolleyTtsManager(
+    private val context: Context,
+    private val onStatusChanged: (Map<String, Any?>) -> Unit,
+) : TextToSpeech.OnInitListener {
+
+    private var tts: TextToSpeech? = null
+    private var isInitialized = false
+    private var isInitializing = false
+    private var initError: String? = null
+    private var hasArabicSupport = false
+    private var selectedVoiceName: String? = null
+    private var selectedLocaleTag: String? = null
+
+    init {
+        initialize()
+    }
+
+    fun initialize() {
+        if (isInitializing) return
+        isInitializing = true
+        initError = null
+        try {
+            tts?.shutdown()
+            tts = TextToSpeech(context.applicationContext, this)
+        } catch (e: Exception) {
+            isInitializing = false
+            isInitialized = false
+            initError = e.localizedMessage ?: "Failed to initialize TextToSpeech"
+            Log.e(TAG, "TTS init exception", e)
+            emitStatus()
+        }
+    }
+
+    override fun onInit(status: Int) {
+        isInitializing = false
+        val engine = tts
+        if (status != TextToSpeech.SUCCESS || engine == null) {
+            isInitialized = false
+            hasArabicSupport = false
+            initError = "تعذّر تهيئة محرك النطق الصوتي على الجهاز"
+            emitStatus()
+            return
+        }
+
+        isInitialized = true
+        initError = null
+
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {}
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {}
+        })
+
+        // Prefer Iraqi/Saudi/Egyptian/Jordanian/UAE or any available Arabic locale.
+        val preferredLocales = listOf(
+            Locale.forLanguageTag("ar-IQ"),
+            Locale.forLanguageTag("ar-SA"),
+            Locale.forLanguageTag("ar-EG"),
+            Locale.forLanguageTag("ar-JO"),
+            Locale.forLanguageTag("ar-AE"),
+            Locale.forLanguageTag("ar"),
+        )
+
+        var matchedLocale: Locale? = null
+        for (locale in preferredLocales) {
+            val result = engine.isLanguageAvailable(locale)
+            if (result >= TextToSpeech.LANG_AVAILABLE) {
+                matchedLocale = locale
+                break
+            }
+        }
+
+        if (matchedLocale != null) {
+            engine.language = matchedLocale
+            hasArabicSupport = true
+            selectedLocaleTag = matchedLocale.toLanguageTag()
+            selectedVoiceName = engine.voice?.name
+        } else {
+            val firstArabicVoice = getSortedVoices().firstOrNull { it["isArabic"] == true }
+            if (firstArabicVoice != null) {
+                hasArabicSupport = true
+                setVoice(
+                    firstArabicVoice["name"] as? String,
+                    firstArabicVoice["locale"] as? String,
+                )
+            } else {
+                hasArabicSupport = false
+            }
+        }
+
+        emitStatus()
+    }
+
+    fun getStatus(): Map<String, Any?> = mapOf(
+        "ready" to isInitialized,
+        "hasArabic" to hasArabicSupport,
+        "voiceName" to selectedVoiceName,
+        "locale" to selectedLocaleTag,
+        "error" to initError,
+    )
+
+    private fun emitStatus() {
+        onStatusChanged(getStatus())
+    }
+
+    fun getSortedVoices(): List<Map<String, Any?>> {
+        val engine = tts ?: return emptyList()
+        val rawVoices: Set<Voice> = try {
+            engine.voices ?: emptySet()
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to list TTS voices", e)
+            emptySet()
+        }
+
+        val mapped = rawVoices.map { voice ->
+            val locale = voice.locale ?: Locale.ROOT
+            val langCode = locale.language.lowercase(Locale.ROOT)
+            val isArabic = langCode == "ar" || langCode.startsWith("ar-")
+            val label = buildArabicFriendlyLabel(locale, voice)
+            mapOf(
+                "name" to voice.name,
+                "locale" to locale.toLanguageTag(),
+                "label" to label,
+                "isArabic" to isArabic,
+                "isNetwork" to voice.isNetworkConnectionRequired,
+                "quality" to voice.quality,
+            )
+        }
+
+        return mapped.sortedWith(
+            compareByDescending<Map<String, Any?>> { it["isArabic"] == true }
+                .thenBy { it["isNetwork"] == true }
+                .thenByDescending { (it["quality"] as? Int) ?: 0 }
+                .thenBy { it["label"] as? String ?: "" },
+        )
+    }
+
+    fun setVoice(voiceName: String?, localeTag: String?): Boolean {
+        val engine = tts ?: return false
+        if (!isInitialized) return false
+
+        try {
+            if (!voiceName.isNullOrBlank()) {
+                val targetVoice = engine.voices?.firstOrNull { it.name == voiceName }
+                if (targetVoice != null) {
+                    val code = engine.setVoice(targetVoice)
+                    if (code == TextToSpeech.SUCCESS) {
+                        selectedVoiceName = targetVoice.name
+                        selectedLocaleTag = targetVoice.locale?.toLanguageTag()
+                        hasArabicSupport = hasArabicSupport ||
+                            (targetVoice.locale?.language?.lowercase(Locale.ROOT) == "ar")
+                        emitStatus()
+                        return true
+                    }
+                }
+            }
+
+            if (!localeTag.isNullOrBlank()) {
+                val locale = Locale.forLanguageTag(localeTag)
+                val code = engine.setLanguage(locale)
+                if (code >= TextToSpeech.LANG_AVAILABLE) {
+                    selectedLocaleTag = locale.toLanguageTag()
+                    selectedVoiceName = engine.voice?.name
+                    if (locale.language.lowercase(Locale.ROOT) == "ar") {
+                        hasArabicSupport = true
+                    }
+                    emitStatus()
+                    return true
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed setting voice", e)
+        }
+        return false
+    }
+
+    /**
+     * Speaks Arabic text immediately using QUEUE_FLUSH so rapid scoring never
+     * overlaps or stacks old announcements.
+     */
+    fun speak(
+        text: String,
+        volume: Float = 1.0f,
+        rate: Float = 1.0f,
+        pitch: Float = 1.0f,
+        voiceName: String? = null,
+        localeTag: String? = null,
+    ): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        val engine = tts ?: return false
+        if (!isInitialized) return false
+
+        try {
+            if (!voiceName.isNullOrBlank() && voiceName != selectedVoiceName) {
+                setVoice(voiceName, localeTag)
+            } else if (!localeTag.isNullOrBlank() && localeTag != selectedLocaleTag) {
+                setVoice(null, localeTag)
+            }
+
+            val clampedRate = rate.coerceIn(0.4f, 2.0f)
+            val clampedPitch = pitch.coerceIn(0.6f, 1.5f)
+            val clampedVolume = volume.coerceIn(0.0f, 1.0f)
+
+            engine.setSpeechRate(clampedRate)
+            engine.setPitch(clampedPitch)
+
+            // Explicitly stop active speech before flushing queue for instant cut-off.
+            engine.stop()
+
+            val params = Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, clampedVolume)
+            }
+            val utteranceId = "volley_${UUID.randomUUID()}"
+            val result = engine.speak(trimmed, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+            return result == TextToSpeech.SUCCESS
+        } catch (e: Exception) {
+            Log.e(TAG, "TTS speak failed", e)
+            return false
+        }
+    }
+
+    fun stop() {
+        try {
+            tts?.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "TTS stop failed", e)
+        }
+    }
+
+    fun openTtsSettings(): Boolean {
+        return try {
+            val intent = Intent("com.android.settings.TTS_SETTINGS").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to open TTS settings", e)
+            false
+        }
+    }
+
+    fun shutdown() {
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (e: Exception) {
+            Log.w(TAG, "TTS shutdown error", e)
+        } finally {
+            tts = null
+            isInitialized = false
+        }
+    }
+
+    private fun buildArabicFriendlyLabel(locale: Locale, voice: Voice): String {
+        val lang = locale.language.lowercase(Locale.ROOT)
+        val country = locale.country.uppercase(Locale.ROOT)
+        val base = if (lang == "ar") {
+            val dialect = when (country) {
+                "IQ" -> "العراق"
+                "SA" -> "السعودية"
+                "EG" -> "مصر"
+                "JO" -> "الأردن"
+                "AE" -> "الإمارات"
+                "KW" -> "الكويت"
+                "QA" -> "قطر"
+                "BH" -> "البحرين"
+                "OM" -> "عُمان"
+                "LB" -> "لبنان"
+                "SY" -> "سوريا"
+                "PS" -> "فلسطين"
+                "YE" -> "اليمن"
+                "MA" -> "المغرب"
+                "DZ" -> "الجزائر"
+                "TN" -> "تونس"
+                "LY" -> "ليبيا"
+                "SD" -> "السودان"
+                else -> "فصحى / عام"
+            }
+            "العربية ($dialect)"
+        } else {
+            "${locale.displayLanguage} (${locale.toLanguageTag()})"
+        }
+
+        val modeTag = if (voice.isNetworkConnectionRequired) "إنترنت" else "محلي"
+        val shortVoice = voice.name
+            .substringAfterLast('-')
+            .substringAfterLast('_')
+            .uppercase(Locale.ROOT)
+        return "$base • $modeTag • $shortVoice"
+    }
+
+    companion object {
+        private const val TAG = "VolleyTtsManager"
+    }
+}
