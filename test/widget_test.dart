@@ -343,7 +343,7 @@ void main() {
     });
   });
 
-  testWidgets('Settings About tab displays Made by Delta Team emblem and credit', (tester) async {
+  testWidgets('Settings About tab displays Created by Delta Team emblem and credit', (tester) async {
     final bridge = FakeNativeBridge();
     final controller = MatchController(bridge: bridge);
 
@@ -358,7 +358,7 @@ void main() {
     await tester.tap(find.text('حول التطبيق'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Made by Delta Team'), findsOneWidget);
+    expect(find.text('Created by Delta Team'), findsOneWidget);
     expect(find.text('v2.2.0'), findsOneWidget);
   });
 }

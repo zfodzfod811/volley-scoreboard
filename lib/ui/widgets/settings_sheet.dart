@@ -730,7 +730,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
     return ListView(
       padding: EdgeInsets.fromLTRB(16, 4, 16, 28 + safeBottom),
       children: [
-        // Maker credit hero card: 3 flaming fiery helmets + "Made by Delta Team"
+        // Maker credit hero card: 3 flaming fiery helmets + "Created by Delta Team"
         Container(
           padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
           decoration: BoxDecoration(
