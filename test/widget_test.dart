@@ -342,4 +342,23 @@ void main() {
       expect(badTts.voiceName, isNull);
     });
   });
+
+  testWidgets('Settings About tab displays Made by Delta Team emblem and credit', (tester) async {
+    final bridge = FakeNativeBridge();
+    final controller = MatchController(bridge: bridge);
+
+    await tester.pumpWidget(VolleyScoreboardApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    // Open Settings sheet
+    await tester.tap(find.byIcon(Icons.settings_rounded));
+    await tester.pumpAndSettle();
+
+    // Tap the About ("حول التطبيق") tab
+    await tester.tap(find.text('حول التطبيق'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Made by Delta Team'), findsOneWidget);
+    expect(find.text('v2.2.0'), findsOneWidget);
+  });
 }

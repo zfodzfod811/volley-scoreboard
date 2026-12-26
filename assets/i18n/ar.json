@@ -178,5 +178,16 @@
   "bannerManualEdit": "تم تعديل النتيجة إلى {scoreA} - {scoreB}",
   "bannerUndo": "تم التراجع • النتيجة {scoreA} - {scoreB}",
   "bannerStartSet": "بداية الشوط رقم {set}",
-  "bannerStartTieBreak": "بداية الشوط الفاصل حتى 15 نقطة"
+  "bannerStartTieBreak": "بداية الشوط الفاصل حتى 15 نقطة",
+  "tabAbout": "حول التطبيق",
+  "aboutTitle": "حول التطبيق",
+  "aboutAppSubtitle": "لوحة تحكيم كرة الطائرة الرسمية (FIVB)",
+  "aboutVersionLabel": "الإصدار",
+  "aboutEngineLabel": "البنية التقنية",
+  "aboutEngineValue": "Flutter + Kotlin (محلي بالكامل)",
+  "aboutSecurityLabel": "الأمان والسلامة",
+  "aboutSecurityValue": "Android Keystore HMAC-SHA256 + R8",
+  "aboutMadeBy": "Made by Delta Team",
+  "aboutDeveloperHeading": "تطوير وتصميم",
+  "aboutTagline": "تم التطوير بدقة وسرعة عالية للملاعب والبطولات الرسمية."
 }

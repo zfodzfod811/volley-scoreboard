@@ -81,7 +81,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
   Widget build(BuildContext context) {
     final c = ScoreboardColors.of(context);
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: ListenableBuilder(
         listenable: widget.controller,
         builder: (context, _) {
@@ -137,17 +137,19 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       child: TabBar(
                         indicatorSize: TabBarIndicatorSize.tab,
                         dividerColor: Colors.transparent,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                         indicator: BoxDecoration(
                           color: Theme.of(context).colorScheme.primary,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         labelColor: Colors.white,
                         unselectedLabelColor: c.textSecondary,
-                        labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+                        labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11.5),
                         tabs: [
-                          Tab(text: l10n.tr('tabTeams')),
-                          Tab(text: l10n.tr('tabRules')),
-                          Tab(text: l10n.tr('tabVoice')),
+                          Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text(l10n.tr('tabTeams')))),
+                          Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text(l10n.tr('tabRules')))),
+                          Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text(l10n.tr('tabVoice')))),
+                          Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text(l10n.tr('tabAbout')))),
                         ],
                       ),
                     ),
@@ -159,6 +161,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                         _buildTeamsTab(c, l10n),
                         _buildRulesTab(c, l10n),
                         _buildTtsTab(c, l10n),
+                        _buildAboutTab(c, l10n),
                       ],
                     ),
                   ),
@@ -713,6 +716,261 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAboutTab(ScoreboardColors c, AppLocalizations l10n) {
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
+    const fireOrange = Color(0xFFFF6B00);
+    const fireAmber = Color(0xFFFFB020);
+    const fireCrimson = Color(0xFFDC2626);
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(16, 4, 16, 28 + safeBottom),
+      children: [
+        // Maker credit hero card: 3 flaming fiery helmets + "Made by Delta Team"
+        Container(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                fireCrimson.withValues(alpha: 0.22),
+                fireOrange.withValues(alpha: 0.12),
+                c.surface,
+              ],
+            ),
+            border: Border.all(
+              color: fireOrange.withValues(alpha: 0.65),
+              width: 1.8,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: fireOrange.withValues(alpha: 0.18),
+                blurRadius: 24,
+                spreadRadius: 1,
+              ),
+            ],
+          ),
+          child: Column(
+            children: [
+              Text(
+                l10n.tr('aboutDeveloperHeading'),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: c.textSecondary,
+                  letterSpacing: 0.4,
+                ),
+              ),
+              const SizedBox(height: 14),
+              // Circular glowing frame for the 3 flaming helmets emblem
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [fireAmber, fireOrange, fireCrimson],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: fireOrange.withValues(alpha: 0.48),
+                      blurRadius: 22,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                child: ClipOval(
+                  child: Image.asset(
+                    'assets/images/delta_team_emblem.png',
+                    width: 164,
+                    height: 164,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      width: 164,
+                      height: 164,
+                      color: const Color(0xFF0B1324),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.sports_motorsports_rounded, color: fireOrange, size: 36),
+                          Icon(Icons.sports_motorsports_rounded, color: fireAmber, size: 48),
+                          Icon(Icons.sports_motorsports_rounded, color: fireOrange, size: 36),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              // Exact English maker text flanked by fire icons
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0B1324).withValues(alpha: 0.82),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(
+                      color: fireAmber.withValues(alpha: 0.65),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.local_fire_department_rounded, color: fireOrange, size: 20),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          l10n.tr('aboutMadeBy'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(Icons.local_fire_department_rounded, color: fireAmber, size: 20),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                l10n.tr('aboutTagline'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: c.textSecondary,
+                  height: 1.45,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        // App metadata card
+        _SectionCard(
+          colors: c,
+          title: l10n.tr('aboutTitle'),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      Icons.sports_volleyball_rounded,
+                      color: Theme.of(context).colorScheme.primary,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            l10n.tr('appTitle'),
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          l10n.tr('aboutAppSubtitle'),
+                          style: TextStyle(fontSize: 12, color: c.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Divider(height: 1),
+              const SizedBox(height: 10),
+              _AboutInfoRow(
+                label: l10n.tr('aboutVersionLabel'),
+                value: 'v2.2.0',
+                colors: c,
+                forceLtrValue: true,
+              ),
+              const SizedBox(height: 8),
+              _AboutInfoRow(
+                label: l10n.tr('aboutEngineLabel'),
+                value: l10n.tr('aboutEngineValue'),
+                colors: c,
+              ),
+              const SizedBox(height: 8),
+              _AboutInfoRow(
+                label: l10n.tr('aboutSecurityLabel'),
+                value: l10n.tr('aboutSecurityValue'),
+                colors: c,
+                forceLtrValue: true,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AboutInfoRow extends StatelessWidget {
+  const _AboutInfoRow({
+    required this.label,
+    required this.value,
+    required this.colors,
+    this.forceLtrValue = false,
+  });
+
+  final String label;
+  final String value;
+  final ScoreboardColors colors;
+  final bool forceLtrValue;
+
+  @override
+  Widget build(BuildContext context) {
+    final valueWidget = Text(
+      value,
+      style: TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
+        color: colors.textPrimary,
+      ),
+      textAlign: TextAlign.end,
+    );
+    return Row(
+      children: [
+        Text(
+          label,
+          style: TextStyle(fontSize: 12.5, color: colors.textSecondary, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: forceLtrValue
+              ? Directionality(textDirection: TextDirection.ltr, child: valueWidget)
+              : valueWidget,
         ),
       ],
     );

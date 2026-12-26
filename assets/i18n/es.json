@@ -178,5 +178,16 @@
   "bannerManualEdit": "Marcador editado: {scoreA} - {scoreB}",
   "bannerUndo": "Deshecho • Marcador {scoreA} - {scoreB}",
   "bannerStartSet": "Iniciando set {set}",
-  "bannerStartTieBreak": "Iniciando desempate a 15 puntos"
+  "bannerStartTieBreak": "Iniciando desempate a 15 puntos",
+  "tabAbout": "Acerca de",
+  "aboutTitle": "Acerca de la app",
+  "aboutAppSubtitle": "Marcador oficial de voleibol (FIVB)",
+  "aboutVersionLabel": "Versión",
+  "aboutEngineLabel": "Tecnología",
+  "aboutEngineValue": "Flutter + Kotlin (Sin conexión)",
+  "aboutSecurityLabel": "Seguridad",
+  "aboutSecurityValue": "Android Keystore HMAC-SHA256 + R8",
+  "aboutMadeBy": "Made by Delta Team",
+  "aboutDeveloperHeading": "Desarrollado por",
+  "aboutTagline": "Diseñado para precisión y rapidez en la pista."
 }

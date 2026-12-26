@@ -178,5 +178,16 @@
   "bannerManualEdit": "Score updated to {scoreA} - {scoreB}",
   "bannerUndo": "Undone • Score {scoreA} - {scoreB}",
   "bannerStartSet": "Starting Set {set}",
-  "bannerStartTieBreak": "Starting tie-break set to 15"
+  "bannerStartTieBreak": "Starting tie-break set to 15",
+  "tabAbout": "About",
+  "aboutTitle": "About App",
+  "aboutAppSubtitle": "Official FIVB Volleyball Scoreboard",
+  "aboutVersionLabel": "Version",
+  "aboutEngineLabel": "Tech Stack",
+  "aboutEngineValue": "Flutter + Kotlin (Fully Offline)",
+  "aboutSecurityLabel": "Security",
+  "aboutSecurityValue": "Android Keystore HMAC-SHA256 + R8",
+  "aboutMadeBy": "Made by Delta Team",
+  "aboutDeveloperHeading": "Created By",
+  "aboutTagline": "Built for precision and fast response on courts and tournaments."
 }

@@ -178,5 +178,16 @@
   "bannerManualEdit": "Score modifié : {scoreA} - {scoreB}",
   "bannerUndo": "Annulé • Score {scoreA} - {scoreB}",
   "bannerStartSet": "Début du set {set}",
-  "bannerStartTieBreak": "Début du tie-break en 15 points"
+  "bannerStartTieBreak": "Début du tie-break en 15 points",
+  "tabAbout": "À propos",
+  "aboutTitle": "À propos",
+  "aboutAppSubtitle": "Tableau de score officiel de volley-ball (FIVB)",
+  "aboutVersionLabel": "Version",
+  "aboutEngineLabel": "Technologie",
+  "aboutEngineValue": "Flutter + Kotlin (Hors ligne)",
+  "aboutSecurityLabel": "Sécurité",
+  "aboutSecurityValue": "Android Keystore HMAC-SHA256 + R8",
+  "aboutMadeBy": "Made by Delta Team",
+  "aboutDeveloperHeading": "Développé par",
+  "aboutTagline": "Conçu pour la précision et la rapidité sur le terrain."
 }

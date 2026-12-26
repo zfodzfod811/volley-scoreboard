@@ -62,15 +62,13 @@ jobs:
       - name: Publish APK Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.0
-          name: "Volley Score v2.1.0 (Security Hardened)"
+          tag_name: v2.2.0
+          name: "Volley Score v2.2.0"
           body: |
-            نسخة **Volley Score v2.1.0** المفحوصة والمحصّنة أمنياً (Flutter + Kotlin):
-            - حماية التخزين المحلي بتحقق سلامة **HMAC-SHA256** باستخدام **Android Keystore** لكشف أي تلاعب في البيانات مع قائمة مفاتيح مسموحة (`ALLOWED_KEYS`) وحد حجم `256 KB`.
-            - تعطيل النسخ الاحتياطي واستخراج البيانات (`allowBackup="false"`, `fullBackupContent="false"`, `dataExtractionRules`) وتعطيل `HTTP` غير المشفّر (`usesCleartextTraffic="false"` + `network_security_config.xml`).
-            - تفعيل التشفير والتقليص البرمجي **R8 / ProGuard** (`isMinifyEnabled = true`, `isShrinkResources = true`) وحماية من **Tapjacking** (`filterTouchesWhenObscured = true`).
-            - تطهير المدخلات من أحرف التحكم وأحرف التلاعب بالاتجاه (**Unicode Bidi Override**) مثل `U+202E`، وتقييد القيم والأطوال والأنواع الرقمية (`NaN/Infinity`) في Dart وKotlin.
-            - فحص أمني تلقائي داخل GitHub Actions قبل كل بناء.
+            نسخة **Volley Score v2.2.0** (Flutter + Kotlin):
+            - إضافة قسم **حول التطبيق (About)** داخل الضبط مع شعار **3 خوذ ملتهبة نارية** وعبارة **Made by Delta Team**.
+            - الحفاظ على جميع التحصينات الأمنية (`HMAC-SHA256` مع `Android Keystore`، `R8/ProGuard`، منع النسخ الاحتياطي و`HTTP`، حماية `Tapjacking`، وتطهير المدخلات).
+            - قوانين **FIVB** الكاملة، أزرار `+1 / -1` متساوية 50/50، مؤشر الإرسال، الأوقات المستقطعة، ودعم 4 لغات (`ar`, `en`, `fr`, `es`).
 
             **طريقة التثبيت:** حمّل ملف `volley-scoreboard.apk` أدناه واضغط عليه لتثبيته على هاتف أندرويد.
           files: volley-scoreboard.apk
