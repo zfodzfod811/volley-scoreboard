@@ -359,6 +359,51 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Created by Delta Team'), findsOneWidget);
-    expect(find.text('v2.2.0'), findsOneWidget);
+    expect(find.text('v2.2.1'), findsOneWidget);
+  });
+
+  testWidgets('Sets count aligns with its own team side in both Arabic RTL and English LTR', (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final bridge = FakeNativeBridge();
+    final controller = MatchController(bridge: bridge);
+    await controller.initialize();
+
+    // Red (Team B) wins sets 1 and 2; Blue (Team A) wins set 3 -> setsA = 1, setsB = 2.
+    controller.setManualScore(scoreA: 17, scoreB: 25);
+    controller.startNextSet();
+    controller.setManualScore(scoreA: 23, scoreB: 25);
+    controller.startNextSet();
+    controller.setManualScore(scoreA: 25, scoreB: 0);
+    controller.startNextSet();
+
+    expect(controller.state.setsA, 1);
+    expect(controller.state.setsB, 2);
+
+    await tester.pumpWidget(VolleyScoreboardApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    // Arabic RTL: Team A (Blue, setsA=1) is on the RIGHT; Team B (Red, setsB=2) is on the LEFT.
+    final arTeamAX = tester.getCenter(find.text('الفريق أ').first).dx;
+    final arTeamBX = tester.getCenter(find.text('الفريق ب').first).dx;
+    final arOneX = tester.getCenter(find.text('1').first).dx;
+    final arTwoX = tester.getCenter(find.text('2').first).dx;
+    expect(arTeamAX, greaterThan(arTeamBX));
+    expect(arOneX, greaterThan(arTwoX)); // '1' (Blue/A) stays beside Team A on the right!
+
+    // English LTR: Team A (Blue, setsA=1) is on the LEFT; Team B (Red, setsB=2) is on the RIGHT.
+    await controller.setLanguage(AppLanguage.en);
+    await tester.pumpAndSettle();
+    final enTeamAX = tester.getCenter(find.text('Team A').first).dx;
+    final enTeamBX = tester.getCenter(find.text('Team B').first).dx;
+    final enOneX = tester.getCenter(find.text('1').first).dx;
+    final enTwoX = tester.getCenter(find.text('2').first).dx;
+    expect(enTeamAX, lessThan(enTeamBX));
+    expect(enOneX, lessThan(enTwoX)); // '1' (Blue/A) stays beside Team A on the left!
   });
 }

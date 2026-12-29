@@ -911,7 +911,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
               const SizedBox(height: 10),
               _AboutInfoRow(
                 label: l10n.tr('aboutVersionLabel'),
-                value: 'v2.2.0',
+                value: 'v2.2.1',
                 colors: c,
                 forceLtrValue: true,
               ),

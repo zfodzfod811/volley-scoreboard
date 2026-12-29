@@ -230,90 +230,101 @@ class _TopScoreHeader extends StatelessWidget {
     };
 
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12, vertical: compact ? 6 : 8),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 10, vertical: compact ? 6 : 8),
       decoration: BoxDecoration(
         color: colors.surface,
         border: Border(bottom: BorderSide(color: colors.border)),
       ),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: isTieBreak
-                  ? colors.amber.withValues(alpha: 0.16)
-                  : colors.surfaceElevated,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isTieBreak ? colors.amber : colors.border,
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: isTieBreak
+                    ? colors.amber.withValues(alpha: 0.16)
+                    : colors.surfaceElevated,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isTieBreak ? colors.amber : colors.border,
+                ),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      isTieBreak
+                          ? Icons.local_fire_department_rounded
+                          : Icons.sports_volleyball_rounded,
+                      size: 16,
+                      color: isTieBreak ? colors.amber : Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      isTieBreak
+                          ? '${l10n.tr('tieBreakSetLabel', {'set': state.currentSetNumber})} • $target'
+                          : '${l10n.tr('setLabel', {'set': state.currentSetNumber})} • $target',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: compact ? 12 : 13,
+                        color: isTieBreak ? colors.amber : colors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  isTieBreak
-                      ? Icons.local_fire_department_rounded
-                      : Icons.sports_volleyball_rounded,
-                  size: 16,
-                  color: isTieBreak ? colors.amber : Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  isTieBreak
-                      ? '${l10n.tr('tieBreakSetLabel', {'set': state.currentSetNumber})} • $target'
-                      : '${l10n.tr('setLabel', {'set': state.currentSetNumber})} • $target',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: compact ? 12 : 13,
-                    color: isTieBreak ? colors.amber : colors.textPrimary,
-                  ),
-                ),
-              ],
-            ),
           ),
-          const Spacer(),
-          _HeaderIconButton(
-            icon: Icons.edit_rounded,
-            color: colors.textPrimary,
-            tooltip: l10n.tr('editScore'),
-            onPressed: () => EditScoreDialog.show(context, controller),
-          ),
-          _HeaderIconButton(
-            icon: ttsEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-            color: ttsEnabled ? colors.emerald : colors.rose,
-            tooltip: ttsEnabled ? l10n.tr('mute') : l10n.tr('unmute'),
-            onPressed: controller.toggleMute,
-          ),
-          _HeaderIconButton(
-            icon: Icons.record_voice_over_rounded,
-            color: colors.textPrimary,
-            tooltip: l10n.tr('replayAnnouncement'),
-            onPressed: controller.replayLastAnnouncement,
-          ),
-          _HeaderIconButton(
-            icon: Icons.screen_rotation_rounded,
-            color: colors.textPrimary,
-            tooltip: l10n.tr('changeOrientation', {'mode': orientationLabel}),
-            onPressed: controller.cycleOrientation,
-          ),
-          _HeaderIconButton(
-            icon: controller.isFullscreen
-                ? Icons.fullscreen_exit_rounded
-                : Icons.fullscreen_rounded,
-            color: controller.isFullscreen
-                ? Theme.of(context).colorScheme.primary
-                : colors.textPrimary,
-            tooltip: controller.isFullscreen
-                ? l10n.tr('exitFullscreen')
-                : l10n.tr('enterFullscreen'),
-            onPressed: controller.toggleFullscreen,
-          ),
-          _HeaderIconButton(
-            icon: Icons.settings_rounded,
-            color: colors.textPrimary,
-            tooltip: l10n.tr('settings'),
-            onPressed: () => SettingsSheet.show(context, controller),
+          const SizedBox(width: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _HeaderIconButton(
+                icon: Icons.edit_rounded,
+                color: colors.textPrimary,
+                tooltip: l10n.tr('editScore'),
+                onPressed: () => EditScoreDialog.show(context, controller),
+              ),
+              _HeaderIconButton(
+                icon: ttsEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                color: ttsEnabled ? colors.emerald : colors.rose,
+                tooltip: ttsEnabled ? l10n.tr('mute') : l10n.tr('unmute'),
+                onPressed: controller.toggleMute,
+              ),
+              _HeaderIconButton(
+                icon: Icons.record_voice_over_rounded,
+                color: colors.textPrimary,
+                tooltip: l10n.tr('replayAnnouncement'),
+                onPressed: controller.replayLastAnnouncement,
+              ),
+              _HeaderIconButton(
+                icon: Icons.screen_rotation_rounded,
+                color: colors.textPrimary,
+                tooltip: l10n.tr('changeOrientation', {'mode': orientationLabel}),
+                onPressed: controller.cycleOrientation,
+              ),
+              _HeaderIconButton(
+                icon: controller.isFullscreen
+                    ? Icons.fullscreen_exit_rounded
+                    : Icons.fullscreen_rounded,
+                color: controller.isFullscreen
+                    ? Theme.of(context).colorScheme.primary
+                    : colors.textPrimary,
+                tooltip: controller.isFullscreen
+                    ? l10n.tr('exitFullscreen')
+                    : l10n.tr('enterFullscreen'),
+                onPressed: controller.toggleFullscreen,
+              ),
+              _HeaderIconButton(
+                icon: Icons.settings_rounded,
+                color: colors.textPrimary,
+                tooltip: l10n.tr('settings'),
+                onPressed: () => SettingsSheet.show(context, controller),
+              ),
+            ],
           ),
         ],
       ),
@@ -339,8 +350,10 @@ class _HeaderIconButton extends StatelessWidget {
     return IconButton(
       onPressed: onPressed,
       tooltip: tooltip,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
       visualDensity: VisualDensity.compact,
-      icon: Icon(icon, color: color, size: 22),
+      icon: Icon(icon, color: color, size: 21),
     );
   }
 }
@@ -566,17 +579,38 @@ class _PortraitSetsStrip extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: colors.border),
                 ),
-                child: Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: Text(
-                    '${state.setsA}  -  ${state.setsB}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      fontSize: 18,
-                      color: colors.textPrimary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                // Follow parent Row directionality so setsA always stays beside teamA
+                // and setsB always stays beside teamB in both RTL (ar) and LTR (en/fr/es).
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${state.setsA}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 18,
+                        color: colorA,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
+                    Text(
+                      '  -  ',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 18,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      '${state.setsB}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 18,
+                        color: colorB,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Expanded(
@@ -615,19 +649,46 @@ class _PortraitSetsStrip extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: winColor.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: winColor.withValues(alpha: 0.4)),
+                      border: Border.all(color: winColor.withValues(alpha: 0.45)),
                     ),
-                    child: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: Text(
-                        '${l10n.tr('shortSetTag', {'set': setRec.setNumber})}: ${setRec.scoreA}-${setRec.scoreB}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: colors.textPrimary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${l10n.tr('shortSetTag', {'set': setRec.setNumber})}: ',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textSecondary,
+                          ),
                         ),
-                      ),
+                        Text(
+                          '${setRec.scoreA}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: colorA,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        Text(
+                          '-',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          '${setRec.scoreB}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: colorB,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 }).toList(),
@@ -660,6 +721,8 @@ class _CenterSetsColumn extends StatelessWidget {
     final state = controller.state;
     final startSets = state.setsFor(startSide);
     final endSets = state.setsFor(endSide);
+    final startColor = Color(state.teamFor(startSide).colorValue);
+    final endColor = Color(state.teamFor(endSide).colorValue);
 
     return Container(
       width: 112,
@@ -687,16 +750,40 @@ class _CenterSetsColumn extends StatelessWidget {
               color: colors.surfaceElevated,
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Text(
-                '$startSets - $endSets',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  color: colors.textPrimary,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+            // Follow parent Row directionality so startSets stays beside startSide card
+            // and endSets stays beside endSide card in both RTL and LTR.
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '$startSets',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: startColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  Text(
+                    ' - ',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                  Text(
+                    '$endSets',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                      color: endColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -708,8 +795,8 @@ class _CenterSetsColumn extends StatelessWidget {
                 separatorBuilder: (_, _) => const SizedBox(height: 5),
                 itemBuilder: (context, idx) {
                   final rec = state.completedSets[idx];
-                  final sL = startSide == TeamSide.teamA ? rec.scoreA : rec.scoreB;
-                  final sR = endSide == TeamSide.teamA ? rec.scoreA : rec.scoreB;
+                  final sStart = startSide == TeamSide.teamA ? rec.scoreA : rec.scoreB;
+                  final sEnd = endSide == TeamSide.teamA ? rec.scoreA : rec.scoreB;
                   final winColor = Color(state.teamFor(rec.winner).colorValue);
                   return Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -717,17 +804,46 @@ class _CenterSetsColumn extends StatelessWidget {
                       color: winColor.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: Text(
-                        '${l10n.tr('shortSetTag', {'set': rec.setNumber})}: $sL-$sR',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: colors.textPrimary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${l10n.tr('shortSetTag', {'set': rec.setNumber})}: ',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                          Text(
+                            '$sStart',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: startColor,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          Text(
+                            '-',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                          Text(
+                            '$sEnd',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: endColor,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -1453,35 +1569,120 @@ class _WinnerOverlayState extends State<_WinnerOverlay> {
                 ),
                 const SizedBox(height: 12),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                   decoration: BoxDecoration(
                     color: colors.surfaceElevated,
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Text(
-                      '${state.scoreA}  -  ${state.scoreB}',
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${state.scoreA}',
+                            style: TextStyle(
+                              fontSize: 34,
+                              fontWeight: FontWeight.w900,
+                              color: Color(state.teamA.colorValue),
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          Text(
+                            '  -  ',
+                            style: TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w900,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                          Text(
+                            '${state.scoreB}',
+                            style: TextStyle(
+                              fontSize: 34,
+                              fontWeight: FontWeight.w900,
+                              color: Color(state.teamB.colorValue),
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              state.teamA.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(state.teamA.colorValue),
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '  •  ',
+                            style: TextStyle(fontSize: 12, color: colors.textSecondary),
+                          ),
+                          Flexible(
+                            child: Text(
+                              state.teamB.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(state.teamB.colorValue),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${l10n.tr('sets')}: ',
                       style: TextStyle(
-                        fontSize: 34,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      '${state.setsA}',
+                      style: TextStyle(
+                        fontSize: 16,
                         fontWeight: FontWeight.w900,
-                        color: colors.textPrimary,
+                        color: Color(state.teamA.colorValue),
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  l10n.tr('setsResultLabel', {
-                    'setsA': state.setsA,
-                    'setsB': state.setsB,
-                  }),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: colors.textSecondary,
-                  ),
+                    Text(
+                      ' - ',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      '${state.setsB}',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        color: Color(state.teamB.colorValue),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
                 if (nextIsTieBreak) ...[
                   const SizedBox(height: 14),

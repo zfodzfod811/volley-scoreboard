@@ -122,6 +122,8 @@ class _MatchLogSheetState extends State<MatchLogSheet> {
                           runSpacing: 8,
                           children: state.completedSets.map((setRec) {
                             final winnerColor = Color(state.teamFor(setRec.winner).colorValue);
+                            final colorA = Color(state.teamA.colorValue);
+                            final colorB = Color(state.teamB.colorValue);
                             return Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                               decoration: BoxDecoration(
@@ -129,17 +131,44 @@ class _MatchLogSheetState extends State<MatchLogSheet> {
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(color: winnerColor.withValues(alpha: 0.45)),
                               ),
-                              child: Directionality(
-                                textDirection: TextDirection.ltr,
-                                child: Text(
-                                  '${l10n.tr('shortSetTag', {'set': setRec.setNumber})}${setRec.isTieBreak ? l10n.tr('shortTieBreakTag') : ''}: ${setRec.scoreA} - ${setRec.scoreB}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: c.textPrimary,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${l10n.tr('shortSetTag', {'set': setRec.setNumber})}${setRec.isTieBreak ? l10n.tr('shortTieBreakTag') : ''}: ',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: c.textSecondary,
+                                    ),
                                   ),
-                                ),
+                                  Text(
+                                    '${setRec.scoreA}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: colorA,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                  Text(
+                                    ' - ',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: c.textSecondary,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${setRec.scoreB}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: colorB,
+                                      fontFeatures: const [FontFeature.tabularFigures()],
+                                    ),
+                                  ),
+                                ],
                               ),
                             );
                           }).toList(),
